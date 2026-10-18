@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 
 import 'core/router/app_router.dart';
 import 'core/services/auth_service.dart';
+import 'core/services/inventory_service.dart';
 import 'core/theme/app_theme.dart';
 
 void main() {
@@ -16,8 +17,11 @@ class GrocerMindApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ChangeNotifierProvider(
-      create: (_) => AuthService(),
+    return MultiProvider(
+      providers: [
+        ChangeNotifierProvider(create: (_) => AuthService()),
+        ChangeNotifierProvider(create: (_) => InventoryService()),
+      ],
       child: const _AppView(),
     );
   }
