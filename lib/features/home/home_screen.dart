@@ -1,28 +1,34 @@
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/services/auth_service.dart';
+import '../../core/services/inventory_service.dart';
 import '../../core/theme/app_theme.dart';
+import '../inventory/widgets/item_tile.dart';
 
-/// Placeholder dashboard. Sprint 2 replaces the zeros with real inventory data.
 class HomeScreen extends StatelessWidget {
   const HomeScreen({super.key});
 
   @override
   Widget build(BuildContext context) {
     final user = context.watch<AuthService>().user;
+    final inv = context.watch<InventoryService>();
     final firstName = (user?.name ?? '').split(' ').first;
+    final attention = inv.attentionItems;
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('GrocerMind AI'),
-        actions: [
-          IconButton(
-            tooltip: 'Sign out',
-            icon: const Icon(Icons.logout),
-            onPressed: () => context.read<AuthService>().signOut(),
-          ),
-        ],
+        title: const Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.shopping_basket_rounded, color: AppColors.basil),
+            SizedBox(width: 8),
+            Text('GrocerMind AI',
+                style: TextStyle(
+                    fontWeight: FontWeight.w800, color: AppColors.basil)),
+          ],
+        ),
       ),
       body: ListView(
         padding: const EdgeInsets.all(20),
@@ -34,41 +40,85 @@ class HomeScreen extends StatelessWidget {
               style: Theme.of(context).textTheme.bodyMedium),
           const SizedBox(height: 20),
           Row(
-            children: const [
+            children: [
               Expanded(
                   child: _StatTile(
                       label: 'In stock',
-                      value: '0',
+                      value: '${inv.items.length}',
                       icon: Icons.inventory_2_outlined,
                       color: AppColors.basil)),
-              SizedBox(width: 12),
+              const SizedBox(width: 12),
               Expanded(
                   child: _StatTile(
                       label: 'Running low',
-                      value: '0',
+                      value: '${inv.lowStockItems.length}',
                       icon: Icons.warning_amber_rounded,
                       color: AppColors.tomato)),
             ],
           ),
-          const SizedBox(height: 24),
-          Container(
-            padding: const EdgeInsets.all(20),
-            decoration: BoxDecoration(
-              color: AppColors.mint,
-              borderRadius: BorderRadius.circular(16),
+          const SizedBox(height: 28),
+          Text('Needs attention',
+              style: Theme.of(context).textTheme.titleLarge),
+          const SizedBox(height: 12),
+          if (inv.items.isEmpty)
+            _InfoCard(
+              title: 'Your pantry is empty',
+              message: 'Add your first item to start tracking.',
+              action: FilledButton(
+                onPressed: () => context.push('/inventory/add'),
+                child: const Text('Add item'),
+              ),
+            )
+          else if (attention.isEmpty)
+            const _InfoCard(
+              title: 'Everything looks good',
+              message: 'Nothing is running low or close to expiring.',
+            )
+          else ...[
+            for (final item in attention.take(5)) ...[
+              ItemTile(
+                item: item,
+                onTap: () => context.push('/inventory/edit/${item.id}'),
+              ),
+              const SizedBox(height: 10),
+            ],
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton(
+                onPressed: () => context.go('/inventory'),
+                child: const Text('See all items'),
+              ),
             ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('Your pantry is empty',
-                    style: Theme.of(context).textTheme.titleMedium),
-                const SizedBox(height: 6),
-                Text(
-                    'Add your first item to start tracking. Inventory arrives in the next sprint.',
-                    style: Theme.of(context).textTheme.bodyMedium),
-              ],
-            ),
-          ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _InfoCard extends StatelessWidget {
+  final String title;
+  final String message;
+  final Widget? action;
+
+  const _InfoCard({required this.title, required this.message, this.action});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: AppColors.mint,
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(title, style: Theme.of(context).textTheme.titleMedium),
+          const SizedBox(height: 6),
+          Text(message, style: Theme.of(context).textTheme.bodyMedium),
+          if (action != null) ...[const SizedBox(height: 16), action!],
         ],
       ),
     );
@@ -104,7 +154,9 @@ class _StatTile extends StatelessWidget {
           const SizedBox(height: 12),
           Text(value,
               style: const TextStyle(
-                  fontSize: 30, fontWeight: FontWeight.w800, color: AppColors.ink)),
+                  fontSize: 30,
+                  fontWeight: FontWeight.w800,
+                  color: AppColors.ink)),
           Text(label, style: Theme.of(context).textTheme.bodyMedium),
         ],
       ),
