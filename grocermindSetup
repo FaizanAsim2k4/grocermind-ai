@@ -1,0 +1,266 @@
+## PHASE 1 — Install Git and Connect It to GitHub
+
+**Step 1.1 — Download Git for Windows**
+Go to https://git-scm.com/download/win in your browser. The download should start automatically (it's the 64-bit version). If it doesn't, click the "Click here to download manually" link.
+
+**Step 1.2 — Run the installer**
+Double-click the downloaded file (something like `Git-2.xx.x-64-bit.exe`). Click "Next" through every screen — the default options are correct for you. On the screen titled "Adjusting your PATH environment," make sure **"Git from the command line and also from 3rd-party software"** is selected (it usually is by default). Keep clicking Next, then click "Install," then "Finish."
+
+**Step 1.3 — Open a terminal**
+Press the **Windows key**, type `PowerShell`, and open **Windows PowerShell**. You'll use this window (or a new one like it) for every command in this guide.
+
+**Step 1.4 — Verify Git installed**
+Type:
+```
+git --version
+```
+Press Enter. You should see something like `git version 2.xx.x`. If you see an error instead, close PowerShell completely, reopen it, and try again (Windows sometimes needs a fresh terminal to pick up new installs).
+
+**Step 1.5 — Tell Git who you are**
+Git needs your name and email to label your commits. Type these two commands, replacing the parts in quotes with your own info (use the same email as your GitHub account):
+```
+git config --global user.name "Abubakar Saeed"
+git config --global user.email "your-github-email@example.com"
+```
+
+**Step 1.6 — Connect to GitHub (authentication)**
+The easiest way on Windows is **GitHub CLI**. Download it from https://cli.github.com — click the Windows download link, run the installer (Next → Next → Install, like before). Close and reopen PowerShell, then run:
+```
+gh auth login
+```
+Answer the prompts like this:
+- What account? → **GitHub.com**
+- Protocol? → **HTTPS**
+- Authenticate Git with your GitHub credentials? → **Yes**
+- How to authenticate? → **Login with a web browser**
+
+It will show you a code and open your browser. Paste the code on the GitHub page that opens, click Authorize. Come back to PowerShell — it should say you're logged in.
+
+**Checkpoint:** run `gh auth status` — it should say you're logged in to github.com as your username.
+
+---
+
+## PHASE 2 — Install Node.js and Claude Code
+
+**Step 2.1 — Download Node.js**
+Go to https://nodejs.org. Download the **LTS** version (the button says "LTS" — not "Current"). Run the installer, click Next through everything, accept the license, keep default install location, click Install.
+
+**Step 2.2 — Verify Node.js**
+Close and reopen PowerShell. Type:
+```
+node --version
+npm --version
+```
+Both should print version numbers.
+
+**Step 2.3 — Install Claude Code**
+In PowerShell:
+```
+npm install -g @anthropic-ai/claude-code
+```
+Wait for it to finish (it downloads packages — takes a minute).
+
+**Step 2.4 — Verify and log in**
+```
+claude --version
+```
+Should print a version number. Then navigate to where you want your project folder to eventually live, for example:
+```
+cd C:\Users\<yourname>\Documents
+mkdir GrocerMind-AI
+cd GrocerMind-AI
+claude
+```
+The first time, it'll ask you to log in — it opens a browser window, you log into your Claude account (needs a Pro or Max plan), authorize, and come back to the terminal. Type `/exit` to leave Claude Code for now — we'll come back once more is set up.
+
+---
+
+## PHASE 3 — Install VS Code (your code editor)
+
+**Step 3.1** — Go to https://code.visualstudio.com, click the big blue "Download for Windows" button, run the installer. On the "Select Additional Tasks" screen, **check** "Add to PATH" and "Add 'Open with Code' action" (both help later). Finish the install.
+
+**Step 3.2** — Open VS Code once from the Start Menu just to confirm it launches, then close it — we'll open your actual project folder in it later.
+
+---
+
+## PHASE 4 — Install Flutter (for the mobile app)
+
+**Step 4.1 — Download Flutter SDK**
+Go to https://docs.flutter.dev/get-started/install/windows, follow the "Get the Flutter SDK" download link (it's a zip file). Extract it — **right-click the zip → Extract All** — to `C:\src\flutter` (create the `C:\src` folder if it doesn't exist). Important: do **not** put it in `C:\Program Files` — Flutter needs a folder you can write to without admin rights.
+
+**Step 4.2 — Add Flutter to PATH**
+Press Windows key, type "environment variables," open **"Edit the system environment variables."** Click **Environment Variables** button. Under "User variables," find `Path`, select it, click **Edit**, click **New**, type:
+```
+C:\src\flutter\bin
+```
+Click OK on all three windows to save.
+
+**Step 4.3 — Verify**
+Close and reopen PowerShell (must be fresh to see the PATH change). Type:
+```
+flutter --version
+```
+It should print Flutter/Dart version info.
+
+**Step 4.4 — Install Android Studio (needed for the Android emulator + build tools)**
+Download from https://developer.android.com/studio. Run the installer, keep all defaults, let it finish downloading the Android SDK components (this can take a while on first run — just let it sit).
+
+**Step 4.5 — Run Flutter's health check**
+```
+flutter doctor
+```
+This lists what's missing. Common fixes:
+- If it says Android licenses not accepted, run: `flutter doctor --android-licenses` and type `y` to accept each one.
+- If it complains about Android Studio not detecting Flutter/Dart plugins, open Android Studio → Settings → Plugins → search "Flutter" → Install (it pulls in the Dart plugin automatically) → restart Android Studio.
+
+Keep running `flutter doctor` after each fix until the Flutter and Android toolchain lines both show a green checkmark. (A missing Visual Studio/Windows desktop line or missing physical device is fine — you don't need those for a mobile FYP.)
+
+---
+
+## PHASE 5 — Install Python (for the Django backend)
+
+**Step 5.1** — Go to https://www.python.org/downloads/, click the yellow "Download Python 3.x" button.
+
+**Step 5.2** — Run the installer. **Important:** on the very first screen, check the box at the bottom that says **"Add python.exe to PATH"** before clicking "Install Now." This step is the one people always miss.
+
+**Step 5.3 — Verify**
+Close/reopen PowerShell:
+```
+python --version
+pip --version
+```
+Both should print versions.
+
+---
+
+## PHASE 6 — Install PostgreSQL
+
+**Step 6.1** — Go to https://www.postgresql.org/download/windows/, click "Download the installer," pick the latest version for Windows x86-64.
+
+**Step 6.2 — Run the installer**
+Click through Next. When it asks for a **password for the postgres superuser**, set one and **write it down somewhere safe** — you'll need it constantly. Keep the default port `5432`. Keep default locale. Let it install. When it offers to launch **Stack Builder** at the end, you can skip/cancel that — you don't need it.
+
+**Step 6.3 — Verify**
+Close/reopen PowerShell:
+```
+psql --version
+```
+If `psql` isn't recognized, add PostgreSQL's `bin` folder (typically `C:\Program Files\PostgreSQL\16\bin`) to your PATH the same way you did for Flutter in Step 4.2, then reopen PowerShell and try again.
+
+**Step 6.4 — Create your project database**
+```
+psql -U postgres
+```
+Enter the password you set. At the `postgres=#` prompt, type:
+```
+CREATE DATABASE grocermind_db;
+\q
+```
+That creates the empty database your Django backend will connect to later.
+
+---
+
+## PHASE 7 — Set Up Firebase
+
+**Step 7.1 — Create the Firebase project**
+Go to https://console.firebase.google.com, log in with a Google account, click "Add project," name it (e.g. `grocermind-ai`), follow the prompts (you can disable Google Analytics for it, not needed).
+
+**Step 7.2 — Enable what you need**
+Inside the project console: left sidebar → **Build → Authentication** → click "Get started" → enable **Email/Password** (and any other sign-in method your SRS calls for). Then **Build → Firestore Database** → "Create database" → start in **test mode** for now (you'll tighten security rules later). Then **Build → Storage** → "Get started" if your app stores images.
+
+**Step 7.3 — Install Firebase CLI**
+```
+npm install -g firebase-tools
+firebase login
+```
+This opens a browser to log into the same Google account.
+
+**Step 7.4 — Get your config files** (you'll actually place these once the Flutter project exists in Phase 8 of the *build* plan, not this setup guide — for now just know where to get them):
+- Android: Firebase console → Project settings (gear icon) → your Android app → download `google-services.json`
+- Admin SDK (for Django to talk to Firestore): Project settings → Service accounts tab → "Generate new private key" → downloads a JSON file. **Keep this file secret — never commit it to GitHub.**
+
+---
+
+## PHASE 8 — Create Your Project Folder and Push It to GitHub
+
+**Step 8.1 — Create the repo on GitHub**
+Go to https://github.com, click the **+** icon top-right → "New repository." Name it `GrocerMind-AI`. Leave it **empty** — don't check "Add a README" (we'll push our own files). Click "Create repository." Leave that page open, you'll need the URL it shows you.
+
+**Step 8.2 — Set up the local folder structure**
+In PowerShell:
+```
+cd C:\Users\<yourname>\Documents\GrocerMind-AI
+mkdir mobile
+mkdir backend
+mkdir docs
+mkdir .claude
+mkdir .claude\commands
+mkdir .claude\agents
+```
+
+**Step 8.3 — Initialize git**
+```
+git init
+```
+
+**Step 8.4 — Create a `.gitignore` file** (so you never accidentally upload secrets or huge build folders)
+Open the folder in VS Code:
+```
+code .
+```
+In VS Code, create a new file at the root named exactly `.gitignore` and paste this into it, then save:
+```
+# Flutter
+mobile/build/
+mobile/.dart_tool/
+mobile/android/local.properties
+
+# Python
+backend/venv/
+backend/__pycache__/
+backend/*.pyc
+backend/.env
+
+# Firebase secrets — NEVER commit these
+**/google-services.json
+**/GoogleService-Info.plist
+**/*firebase-adminsdk*.json
+**/serviceAccountKey.json
+
+# OS/editor junk
+.DS_Store
+.vscode/
+CLAUDE.local.md
+```
+
+**Step 8.5 — Create your CLAUDE.md**
+Still in VS Code, create a file named `CLAUDE.md` at the root. (Content for this comes from the build-plan doc from earlier — paste your project overview, stack, and conventions in there once you've drafted it, or ask me to draft the first version with you.)
+
+**Step 8.6 — First commit and push**
+Back in PowerShell (from the `GrocerMind-AI` folder):
+```
+git add .
+git commit -m "Initial project structure"
+git branch -M main
+git remote add origin https://github.com/<your-username>/GrocerMind-AI.git
+git push -u origin main
+```
+Replace `<your-username>` with your actual GitHub username — copy the exact URL GitHub showed you in Step 8.1 if unsure.
+
+**Checkpoint:** refresh your GitHub repo page in the browser — you should see `mobile/`, `backend/`, `docs/`, `.claude/`, `.gitignore`, and `CLAUDE.md` there.
+
+---
+
+## PHASE 9 — Final Verification (run every command below in one go)
+
+```
+git --version
+gh auth status
+node --version
+claude --version
+flutter doctor
+python --version
+psql --version
+firebase --version
+```
+If every single one of these returns a version number (or a clean doctor report for Flutter) with no red errors, your machine is fully ready. This is exactly when you move on to **Phase 3 ("Foundations")** of the build plan I gave you earlier — open PowerShell, `cd` into `GrocerMind-AI`, type `claude`, and start building.
