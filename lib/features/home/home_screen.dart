@@ -71,10 +71,7 @@ class HomeScreen extends StatelessWidget {
                 child: _QuickAction(
                   icon: Icons.document_scanner_outlined,
                   label: 'Scan receipt',
-                  onTap: () => ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                        content: Text('Receipt scanning arrives in Sprint 4.')),
-                  ),
+                  onTap: () => context.push('/scan'),
                 ),
               ),
             ],

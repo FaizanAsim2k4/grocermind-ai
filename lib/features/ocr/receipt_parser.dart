@@ -1,0 +1,167 @@
+import '../../models/grocery_item.dart';
+import '../voice/voice_parser.dart';
+
+class ScannedItem {
+  final String id;
+  final String name;
+  final double quantity;
+  final String unit;
+  final ItemCategory category;
+
+  /// The receipt line this came from ("manual" if the user added it).
+  final String source;
+
+  /// Whether the user wants to save this item.
+  bool include;
+
+  ScannedItem({
+    required this.id,
+    required this.name,
+    required this.quantity,
+    required this.unit,
+    required this.category,
+    required this.source,
+    this.include = true,
+  });
+}
+
+/// Heuristic parser that turns OCR text from a grocery receipt into items.
+///
+/// Receipts vary a lot, so the result is always shown to the user for
+/// correction before anything is saved (Sprint 4 requirement).
+///
+/// Understands lines such as:
+///   Olpers Milk 1L        2   240.00   480.00   -> Olpers Milk, 2 L
+///   Basmati Rice 5kg      1   2450.00           -> Basmati Rice, 5 kg
+///   EGGS 12 pcs               420.00           -> Eggs, 12 pcs
+///   Lays Chips x3             150.00           -> Lays Chips, 3 pcs
+///   2 x Eggs                  3.00             -> Eggs, 2 pcs
+class ReceiptParser {
+  static final RegExp _noise = RegExp(
+      r'\b(?:total|subtotal|sub total|grand|tax|gst|vat|cash|change|card|visa|'
+      r'mastercard|balance|discount|rounding|round|receipt|invoice|bill|thank|'
+      r'visit|welcome|tel|phone|www|http|cashier|ntn|strn|qty|quantity|'
+      r'description|rate|amount|price|payment|paid|tender|savings|points|'
+      r'loyalty|branch|address)\b'
+      r'|@|\d{1,2}[/-]\d{1,2}[/-]\d{2,4}|\d{1,2}:\d{2}',
+      caseSensitive: false);
+
+  static final RegExp _priceTail = RegExp(
+      r'((?:\s+(?:rs\.?|pkr|usd|\$)?\s*\d[\d,]*(?:\.\d+)?)+)\s*$',
+      caseSensitive: false);
+
+  static final RegExp _sizeRe = RegExp(
+      r'(\d+(?:[.,]\d+)?)\s*'
+      r'(kgs?|kilos?|grams?|gms?|g|ltrs?|litres?|liters?|l|ml|pcs?|pieces?|pack|dozen)\b',
+      caseSensitive: false);
+
+  static const Map<String, String> _units = {
+    'kg': 'kg', 'kgs': 'kg', 'kilo': 'kg', 'kilos': 'kg',
+    'g': 'g', 'gm': 'g', 'gms': 'g', 'gram': 'g', 'grams': 'g',
+    'l': 'L', 'ltr': 'L', 'ltrs': 'L', 'litre': 'L', 'litres': 'L',
+    'liter': 'L', 'liters': 'L',
+    'ml': 'ml',
+    'pc': 'pcs', 'pcs': 'pcs', 'piece': 'pcs', 'pieces': 'pcs',
+    'pack': 'pack', 'dozen': 'dozen',
+  };
+
+  static List<ScannedItem> parse(String text) {
+    final lines = text
+        .split(RegExp(r'[\r\n]+'))
+        .map((l) => l.trim().replaceAll(RegExp(r'\s+'), ' '))
+        .where((l) => l.isNotEmpty)
+        .toList();
+
+    // On a normal receipt most item lines end with a price. When that is the
+    // case, lines without a price (shop name, address) are ignored.
+    final priced = lines.where((l) => _priceTail.hasMatch(l)).length;
+    final requirePrice = priced >= 2;
+
+    final items = <ScannedItem>[];
+    for (final line in lines) {
+      final item = _parseLine(line, requirePrice, items.length);
+      if (item != null) items.add(item);
+    }
+    return items;
+  }
+
+  static ScannedItem? _parseLine(String raw, bool requirePrice, int index) {
+    var line = raw;
+    if (_noise.hasMatch(line)) return null;
+    line = line.replaceFirst(RegExp(r'^\d{1,3}[.)]\s+'), '');
+
+    // Explicit count: "2 x Eggs" or "Chips x3".
+    double? count;
+    final lead =
+        RegExp(r'^(\d{1,3})\s*[x\u00d7]\s+', caseSensitive: false).firstMatch(line);
+    if (lead != null) {
+      count = double.parse(lead.group(1)!);
+      line = line.substring(lead.end);
+    }
+    final xm = RegExp(r'\s[x\u00d7]\s*(\d{1,3})(?=\s|$)', caseSensitive: false)
+        .firstMatch(line);
+    if (xm != null && count == null) {
+      count = double.parse(xm.group(1)!);
+      line = line.substring(0, xm.start) + line.substring(xm.end);
+    }
+
+    // Trailing numbers are quantity / unit price / line total.
+    final tail = _priceTail.firstMatch(line);
+    var tokens = <String>[];
+    if (tail != null) {
+      tokens = RegExp(r'\d[\d,]*(?:\.\d+)?')
+          .allMatches(tail.group(1)!)
+          .map((m) => m.group(0)!)
+          .toList();
+      line = line.substring(0, tail.start);
+    }
+    if (requirePrice && tokens.isEmpty) return null;
+
+    // With two or more trailing numbers, a small whole number is the count.
+    if (count == null && tokens.length >= 2) {
+      for (final t in tokens) {
+        if (!t.contains('.') && !t.contains(',')) {
+          final n = int.parse(t);
+          if (n >= 1 && n <= 99) {
+            count = n.toDouble();
+            break;
+          }
+        }
+      }
+    }
+
+    // Pack size such as "1L" or "5 kg".
+    double? size;
+    var unit = 'pcs';
+    final s = _sizeRe.firstMatch(line);
+    if (s != null) {
+      size = double.parse(s.group(1)!.replaceAll(',', '.'));
+      unit = _units[s.group(2)!.toLowerCase()] ?? 'pcs';
+      line = '${line.substring(0, s.start)} ${line.substring(s.end)}';
+    }
+    final quantity = size != null ? (count ?? 1) * size : (count ?? 1);
+
+    var name = line.replaceAll(RegExp(r"[^A-Za-z0-9\s&'\-]"), ' ');
+    name = name.replaceAll(RegExp(r'\b\d+\b'), ' ');
+    name = name.replaceAll(RegExp(r'\s+'), ' ').trim();
+    name = name.replaceAll(RegExp(r'^[-&\s]+|[-&\s]+$'), '');
+
+    final letters = RegExp(r'[A-Za-z]').allMatches(name).length;
+    if (letters < 3 || name.split(' ').length > 6 || name.length > 40) {
+      return null;
+    }
+    name = name
+        .split(' ')
+        .map((w) => w.isEmpty ? w : w[0].toUpperCase() + w.substring(1).toLowerCase())
+        .join(' ');
+
+    return ScannedItem(
+      id: 'scan_$index',
+      name: name,
+      quantity: quantity,
+      unit: unit,
+      category: VoiceCommandParser.guessCategory(name),
+      source: raw,
+    );
+  }
+}

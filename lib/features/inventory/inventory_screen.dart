@@ -33,6 +33,11 @@ class _InventoryScreenState extends State<InventoryScreen> {
         title: const Text('Inventory'),
         actions: [
           IconButton(
+            tooltip: 'Scan receipt',
+            icon: const Icon(Icons.document_scanner_outlined),
+            onPressed: () => context.push('/scan'),
+          ),
+          IconButton(
             tooltip: 'Add by voice',
             icon: const Icon(Icons.mic_none),
             onPressed: () => context.push('/voice'),
