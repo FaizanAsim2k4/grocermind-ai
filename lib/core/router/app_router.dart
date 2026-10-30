@@ -11,6 +11,7 @@ import '../../features/inventory/item_form_screen.dart';
 import '../../features/placeholder/placeholder_screen.dart';
 import '../../features/profile/profile_screen.dart';
 import '../../features/shell/main_shell.dart';
+import '../../features/voice/voice_screen.dart';
 import '../services/auth_service.dart';
 
 const _authRoutes = ['/login', '/register', '/forgot-password'];
@@ -81,6 +82,7 @@ GoRouter createRouter(AuthService auth) {
       // Full-screen forms (cover the bottom bar)
       GoRoute(
           path: '/inventory/add', builder: (_, __) => const ItemFormScreen()),
+      GoRoute(path: '/voice', builder: (_, __) => const VoiceScreen()),
       GoRoute(
         path: '/inventory/edit/:id',
         builder: (_, state) =>

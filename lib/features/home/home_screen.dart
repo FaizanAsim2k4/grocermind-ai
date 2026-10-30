@@ -56,6 +56,29 @@ class HomeScreen extends StatelessWidget {
                       color: AppColors.tomato)),
             ],
           ),
+          const SizedBox(height: 16),
+          Row(
+            children: [
+              Expanded(
+                child: _QuickAction(
+                  icon: Icons.mic,
+                  label: 'Voice add',
+                  onTap: () => context.push('/voice'),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: _QuickAction(
+                  icon: Icons.document_scanner_outlined,
+                  label: 'Scan receipt',
+                  onTap: () => ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                        content: Text('Receipt scanning arrives in Sprint 4.')),
+                  ),
+                ),
+              ),
+            ],
+          ),
           const SizedBox(height: 28),
           Text('Needs attention',
               style: Theme.of(context).textTheme.titleLarge),
@@ -159,6 +182,43 @@ class _StatTile extends StatelessWidget {
                   color: AppColors.ink)),
           Text(label, style: Theme.of(context).textTheme.bodyMedium),
         ],
+      ),
+    );
+  }
+}
+
+class _QuickAction extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+
+  const _QuickAction({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: AppColors.mint,
+      borderRadius: BorderRadius.circular(16),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(16),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 16),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(icon, color: AppColors.basil),
+              const SizedBox(width: 8),
+              Text(label,
+                  style: const TextStyle(
+                      fontWeight: FontWeight.w700, color: AppColors.basilDark)),
+            ],
+          ),
+        ),
       ),
     );
   }

@@ -28,6 +28,28 @@ class InventoryService extends ChangeNotifier {
     return null;
   }
 
+  /// Case-insensitive lookup that also matches simple plurals
+  /// ("egg" finds "Eggs").
+  GroceryItem? byName(String name) {
+    final key = _nameKey(name);
+    for (final i in _items) {
+      if (_nameKey(i.name) == key) return i;
+    }
+    return null;
+  }
+
+  static String _nameKey(String s) {
+    var k = s.trim().toLowerCase();
+    if (k.endsWith('ies') && k.length > 4) {
+      k = '${k.substring(0, k.length - 3)}y';
+    } else if (k.endsWith('oes') && k.length > 4) {
+      k = k.substring(0, k.length - 2);
+    } else if (k.endsWith('s') && !k.endsWith('ss') && k.length > 2) {
+      k = k.substring(0, k.length - 1);
+    }
+    return k;
+  }
+
   String newId() => DateTime.now().microsecondsSinceEpoch.toString();
 
   void add(GroceryItem item) {

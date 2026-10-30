@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import 'core/router/app_router.dart';
 import 'core/services/auth_service.dart';
 import 'core/services/inventory_service.dart';
+import 'core/services/voice_history_service.dart';
 import 'core/theme/app_theme.dart';
 
 void main() {
@@ -21,6 +22,7 @@ class GrocerMindApp extends StatelessWidget {
       providers: [
         ChangeNotifierProvider(create: (_) => AuthService()),
         ChangeNotifierProvider(create: (_) => InventoryService()),
+        ChangeNotifierProvider(create: (_) => VoiceHistoryService()),
       ],
       child: const _AppView(),
     );

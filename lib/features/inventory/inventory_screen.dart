@@ -29,7 +29,16 @@ class _InventoryScreenState extends State<InventoryScreen> {
         .toList();
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Inventory')),
+      appBar: AppBar(
+        title: const Text('Inventory'),
+        actions: [
+          IconButton(
+            tooltip: 'Add by voice',
+            icon: const Icon(Icons.mic_none),
+            onPressed: () => context.push('/voice'),
+          ),
+        ],
+      ),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: () => context.push('/inventory/add'),
         backgroundColor: AppColors.basil,
