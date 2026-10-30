@@ -298,6 +298,9 @@ class VoiceCommandParser {
     return n[0].toUpperCase() + n.substring(1);
   }
 
+  /// Best-guess category for an item name (also used by the receipt parser).
+  static ItemCategory guessCategory(String name) => _guessCategory(name);
+
   static ItemCategory _guessCategory(String name) {
     final words = name.toLowerCase().split(' ');
     for (final entry in _keywords.entries) {

@@ -49,13 +49,18 @@ class AuthLayout extends StatelessWidget {
                         ),
                       ),
                       const SizedBox(width: 12),
-                      const Text(
-                        'GrocerMind AI',
-                        style: TextStyle(
-                          fontSize: 32,
-                          fontWeight: FontWeight.w900,
-                          color: AppColors.basil,
-                          letterSpacing: -0.5,
+                      const Flexible(
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(
+                            'GrocerMind AI',
+                            style: TextStyle(
+                              fontSize: 32,
+                              fontWeight: FontWeight.w900,
+                              color: AppColors.basil,
+                              letterSpacing: -0.5,
+                            ),
+                          ),
                         ),
                       ),
                     ],

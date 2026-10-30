@@ -34,9 +34,10 @@ class _LoginScreenState extends State<LoginScreen> {
       _error = null;
     });
     try {
-      await context
-          .read<AuthService>()
-          .signIn(email: _email.text, password: _password.text);
+      await context.read<AuthService>().signIn(
+        email: _email.text,
+        password: _password.text,
+      );
       // Router redirects to /home automatically.
     } on AuthException catch (e) {
       if (mounted) setState(() => _error = e.message);
@@ -78,9 +79,11 @@ class _LoginScreenState extends State<LoginScreen> {
                   prefixIcon: const Icon(Icons.lock_outline),
                   suffixIcon: IconButton(
                     tooltip: _hidePassword ? 'Show password' : 'Hide password',
-                    icon: Icon(_hidePassword
-                        ? Icons.visibility_outlined
-                        : Icons.visibility_off_outlined),
+                    icon: Icon(
+                      _hidePassword
+                          ? Icons.visibility_outlined
+                          : Icons.visibility_off_outlined,
+                    ),
                     onPressed: () =>
                         setState(() => _hidePassword = !_hidePassword),
                   ),
@@ -101,11 +104,14 @@ class _LoginScreenState extends State<LoginScreen> {
         if (_error != null) ErrorBanner(_error!),
         LoadingButton(label: 'Sign in', loading: _loading, onPressed: _submit),
         const SizedBox(height: 16),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.center,
+        Wrap(
+          alignment: WrapAlignment.center,
+          crossAxisAlignment: WrapCrossAlignment.center,
           children: [
-            Text('New to GrocerMind?',
-                style: Theme.of(context).textTheme.bodyMedium),
+            Text(
+              'New to GrocerMind?',
+              style: Theme.of(context).textTheme.bodyMedium,
+            ),
             TextButton(
               onPressed: () => context.go('/register'),
               child: const Text('Create account'),

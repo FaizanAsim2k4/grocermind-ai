@@ -8,6 +8,7 @@ import '../../features/auth/splash_screen.dart';
 import '../../features/home/home_screen.dart';
 import '../../features/inventory/inventory_screen.dart';
 import '../../features/inventory/item_form_screen.dart';
+import '../../features/ocr/scan_screen.dart';
 import '../../features/placeholder/placeholder_screen.dart';
 import '../../features/profile/profile_screen.dart';
 import '../../features/shell/main_shell.dart';
@@ -83,6 +84,7 @@ GoRouter createRouter(AuthService auth) {
       GoRoute(
           path: '/inventory/add', builder: (_, __) => const ItemFormScreen()),
       GoRoute(path: '/voice', builder: (_, __) => const VoiceScreen()),
+      GoRoute(path: '/scan', builder: (_, __) => const ScanScreen()),
       GoRoute(
         path: '/inventory/edit/:id',
         builder: (_, state) =>
