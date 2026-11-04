@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
+import '../../../core/services/auth_service.dart';
 import '../../../core/theme/app_theme.dart';
 
 /// Shared page frame for login / register / reset screens.
@@ -42,11 +44,8 @@ class AuthLayout extends StatelessWidget {
                           color: AppColors.mint,
                           borderRadius: BorderRadius.circular(16),
                         ),
-                        child: const Icon(
-                          Icons.shopping_basket_rounded,
-                          color: AppColors.basil,
-                          size: 32,
-                        ),
+                        child: const Icon(Icons.shopping_basket_rounded,
+                            color: AppColors.basil, size: 32),
                       ),
                       const SizedBox(width: 12),
                       const Flexible(
@@ -66,10 +65,8 @@ class AuthLayout extends StatelessWidget {
                     ],
                   ),
                   const SizedBox(height: 48),
-                  Text(
-                    title,
-                    style: Theme.of(context).textTheme.headlineMedium,
-                  ),
+                  Text(title,
+                      style: Theme.of(context).textTheme.headlineMedium),
                   const SizedBox(height: 8),
                   Text(subtitle, style: Theme.of(context).textTheme.bodyMedium),
                   const SizedBox(height: 28),
@@ -105,10 +102,8 @@ class ErrorBanner extends StatelessWidget {
           const Icon(Icons.error_outline, color: AppColors.tomato, size: 20),
           const SizedBox(width: 10),
           Expanded(
-            child: Text(
-              message,
-              style: const TextStyle(color: AppColors.ink, height: 1.3),
-            ),
+            child: Text(message,
+                style: const TextStyle(color: AppColors.ink, height: 1.3)),
           ),
         ],
       ),
@@ -138,9 +133,7 @@ class LoadingButton extends StatelessWidget {
               width: 22,
               height: 22,
               child: CircularProgressIndicator(
-                strokeWidth: 2.5,
-                color: Colors.white,
-              ),
+                  strokeWidth: 2.5, color: Colors.white),
             )
           : Text(label),
     );
@@ -162,5 +155,85 @@ class Validators {
     if (v.length < 8) return 'Use at least 8 characters.';
     if (!RegExp(r'[0-9]').hasMatch(v)) return 'Include at least one number.';
     return null;
+  }
+}
+
+/// "or" divider plus a Google button. Handles its own loading and errors.
+class GoogleSignInSection extends StatefulWidget {
+  final String label;
+  const GoogleSignInSection({super.key, this.label = 'Continue with Google'});
+
+  @override
+  State<GoogleSignInSection> createState() => _GoogleSignInSectionState();
+}
+
+class _GoogleSignInSectionState extends State<GoogleSignInSection> {
+  bool _loading = false;
+
+  Future<void> _go() async {
+    setState(() => _loading = true);
+    try {
+      await context.read<AuthService>().signInWithGoogle();
+      // The router redirects to /home automatically.
+    } on AuthException catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(e.message)));
+      }
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 20),
+          child: Row(
+            children: [
+              const Expanded(child: Divider(color: AppColors.line)),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                child: Text('or', style: Theme.of(context).textTheme.bodyMedium),
+              ),
+              const Expanded(child: Divider(color: AppColors.line)),
+            ],
+          ),
+        ),
+        OutlinedButton(
+          onPressed: _loading ? null : _go,
+          style: OutlinedButton.styleFrom(
+            minimumSize: const Size.fromHeight(52),
+            backgroundColor: Colors.white,
+            foregroundColor: AppColors.ink,
+            side: const BorderSide(color: AppColors.line),
+            shape:
+                RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+          ),
+          child: _loading
+              ? const SizedBox(
+                  width: 22,
+                  height: 22,
+                  child: CircularProgressIndicator(strokeWidth: 2.5),
+                )
+              : Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    const Text('G',
+                        style: TextStyle(
+                            fontSize: 22,
+                            fontWeight: FontWeight.w900,
+                            color: Color(0xFF4285F4))),
+                    const SizedBox(width: 12),
+                    Text(widget.label,
+                        style: const TextStyle(
+                            fontSize: 16, fontWeight: FontWeight.w600)),
+                  ],
+                ),
+        ),
+      ],
+    );
   }
 }

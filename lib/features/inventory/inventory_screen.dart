@@ -105,6 +105,9 @@ class _InventoryScreenState extends State<InventoryScreen> {
 
   Widget _buildList(
       BuildContext context, InventoryService svc, List<GroceryItem> items) {
+    if (svc.loading) {
+      return const Center(child: CircularProgressIndicator());
+    }
     if (svc.items.isEmpty) {
       return _EmptyState(
         title: 'Your pantry is empty',

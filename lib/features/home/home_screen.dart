@@ -80,7 +80,19 @@ class HomeScreen extends StatelessWidget {
           Text('Needs attention',
               style: Theme.of(context).textTheme.titleLarge),
           const SizedBox(height: 12),
-          if (inv.items.isEmpty)
+          if (inv.error != null)
+            _InfoCard(
+              title: 'Could not load your pantry',
+              message: inv.error!,
+            )
+          else if (inv.loading)
+            const Center(
+              child: Padding(
+                padding: EdgeInsets.all(24),
+                child: CircularProgressIndicator(),
+              ),
+            )
+          else if (inv.items.isEmpty)
             _InfoCard(
               title: 'Your pantry is empty',
               message: 'Add your first item to start tracking.',

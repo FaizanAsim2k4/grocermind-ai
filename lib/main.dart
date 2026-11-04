@@ -1,3 +1,4 @@
+import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
@@ -8,9 +9,11 @@ import 'core/services/inventory_service.dart';
 import 'core/services/scan_history_service.dart';
 import 'core/services/voice_history_service.dart';
 import 'core/theme/app_theme.dart';
+import 'firebase_options.dart';
 
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
   runApp(const GrocerMindApp());
 }
 
@@ -22,7 +25,12 @@ class GrocerMindApp extends StatelessWidget {
     return MultiProvider(
       providers: [
         ChangeNotifierProvider(create: (_) => AuthService()),
-        ChangeNotifierProvider(create: (_) => InventoryService()),
+        // The inventory follows whoever is signed in: each user gets their own
+        // collection users/{uid}/inventory in Firestore.
+        ChangeNotifierProxyProvider<AuthService, InventoryService>(
+          create: (_) => InventoryService(),
+          update: (_, auth, inventory) => inventory!..attach(auth.user?.uid),
+        ),
         ChangeNotifierProvider(create: (_) => VoiceHistoryService()),
         ChangeNotifierProvider(create: (_) => ScanHistoryService()),
       ],
