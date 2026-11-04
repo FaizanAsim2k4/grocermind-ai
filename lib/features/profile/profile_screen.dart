@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/services/auth_service.dart';
+import '../../core/services/inventory_service.dart';
 import '../../core/theme/app_theme.dart';
 
 class ProfileScreen extends StatelessWidget {
@@ -38,6 +39,25 @@ class ProfileScreen extends StatelessWidget {
               child: Text(user?.email ?? '',
                   style: Theme.of(context).textTheme.bodyMedium)),
           const SizedBox(height: 32),
+          OutlinedButton.icon(
+            onPressed: () async {
+              final messenger = ScaffoldMessenger.of(context);
+              await context.read<InventoryService>().addSampleItems();
+              messenger.showSnackBar(
+                const SnackBar(content: Text('Sample items added.')),
+              );
+            },
+            icon: const Icon(Icons.auto_awesome_outlined),
+            label: const Text('Add sample pantry items'),
+            style: OutlinedButton.styleFrom(
+              minimumSize: const Size.fromHeight(52),
+              foregroundColor: AppColors.basil,
+              side: const BorderSide(color: AppColors.line),
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12)),
+            ),
+          ),
+          const SizedBox(height: 12),
           OutlinedButton.icon(
             onPressed: () => context.read<AuthService>().signOut(),
             icon: const Icon(Icons.logout),

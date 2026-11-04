@@ -1,9 +1,13 @@
+import 'dart:async';
+
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 
 class AppUser {
+  final String uid;
   final String name;
   final String email;
-  const AppUser({required this.name, required this.email});
+  const AppUser({required this.uid, required this.name, required this.email});
 }
 
 class AuthException implements Exception {
@@ -13,35 +17,50 @@ class AuthException implements Exception {
   String toString() => message;
 }
 
-class _Account {
-  final String name;
-  final String password;
-  _Account(this.name, this.password);
-}
-
-/// MOCK auth service (in-memory). Accounts disappear when the app restarts.
+/// Authentication backed by Firebase Auth (email/password and Google).
 ///
-/// The public methods below are the same ones the screens use, so when you
-/// connect Firebase you only replace the bodies of register / signIn /
-/// sendPasswordReset / signOut with FirebaseAuth calls. No screen changes.
+/// The screens only use the public API below, which is the same one the old
+/// in-memory version had, so no screen needed to change when Firebase arrived.
 class AuthService extends ChangeNotifier {
   AuthService() {
-    _bootstrap();
+    _listen();
   }
 
-  final Map<String, _Account> _accounts = {};
+  final FirebaseAuth _auth = FirebaseAuth.instance;
+  StreamSubscription<User?>? _sub;
+
   AppUser? _user;
-  bool _initialized = false;
+  bool _gotFirstEvent = false;
+  bool _splashDone = false;
+  bool _suppress = false;
 
   AppUser? get user => _user;
   bool get isLoggedIn => _user != null;
-  bool get initialized => _initialized;
 
-  Future<void> _bootstrap() async {
-    // Splash delay. With Firebase: wait for authStateChanges().first instead.
-    await Future.delayed(const Duration(milliseconds: 1800));
-    _initialized = true;
-    notifyListeners();
+  /// True once Firebase has told us whether someone is signed in, and the
+  /// splash screen has been visible for a moment.
+  bool get initialized => _gotFirstEvent && _splashDone;
+
+  void _listen() {
+    Future.delayed(const Duration(milliseconds: 1500), () {
+      _splashDone = true;
+      notifyListeners();
+    });
+    _sub = _auth.authStateChanges().listen((fbUser) {
+      _gotFirstEvent = true;
+      if (!_suppress) _user = _map(fbUser);
+      notifyListeners();
+    });
+  }
+
+  AppUser? _map(User? u) {
+    if (u == null) return null;
+    final email = u.email ?? '';
+    final named = (u.displayName ?? '').trim();
+    final name = named.isNotEmpty
+        ? named
+        : (email.isNotEmpty ? email.split('@').first : 'there');
+    return AppUser(uid: u.uid, name: name, email: email);
   }
 
   Future<void> register({
@@ -49,34 +68,114 @@ class AuthService extends ChangeNotifier {
     required String email,
     required String password,
   }) async {
-    await Future.delayed(const Duration(milliseconds: 700));
-    final key = email.trim().toLowerCase();
-    if (_accounts.containsKey(key)) {
-      throw const AuthException('An account with this email already exists.');
+    // Hold back the sign-in event until the display name is saved, so Home
+    // never flashes the wrong name.
+    _suppress = true;
+    try {
+      final cred = await _auth.createUserWithEmailAndPassword(
+        email: email.trim(),
+        password: password,
+      );
+      try {
+        await cred.user?.updateDisplayName(name.trim());
+        await cred.user?.reload();
+      } catch (_) {
+        // The account exists; a missing display name is not worth failing for.
+      }
+      _user = _map(_auth.currentUser);
+    } on FirebaseAuthException catch (e) {
+      throw AuthException(_message(e));
+    } catch (_) {
+      throw const AuthException('Something went wrong. Please try again.');
+    } finally {
+      _suppress = false;
+      notifyListeners();
     }
-    _accounts[key] = _Account(name.trim(), password);
-    _user = AppUser(name: name.trim(), email: key);
-    notifyListeners();
   }
 
   Future<void> signIn({required String email, required String password}) async {
-    await Future.delayed(const Duration(milliseconds: 700));
-    final key = email.trim().toLowerCase();
-    final acc = _accounts[key];
-    if (acc == null || acc.password != password) {
-      throw const AuthException('Email or password is incorrect.');
+    try {
+      await _auth.signInWithEmailAndPassword(
+        email: email.trim(),
+        password: password,
+      );
+      // authStateChanges updates _user and the router redirects to /home.
+    } on FirebaseAuthException catch (e) {
+      throw AuthException(_message(e));
+    } catch (_) {
+      throw const AuthException('Something went wrong. Please try again.');
     }
-    _user = AppUser(name: acc.name, email: key);
-    notifyListeners();
+  }
+
+  /// Google sign-in through Firebase's own provider flow. It opens a browser
+  /// tab, so no extra package or client-ID setup is needed.
+  Future<void> signInWithGoogle() async {
+    try {
+      final provider = GoogleAuthProvider()
+        ..addScope('email')
+        ..setCustomParameters({'prompt': 'select_account'});
+      await _auth.signInWithProvider(provider);
+    } on FirebaseAuthException catch (e) {
+      const cancelled = {
+        'canceled',
+        'cancelled',
+        'web-context-canceled',
+        'web-context-cancelled',
+        'popup-closed-by-user',
+        'cancelled-popup-request',
+      };
+      if (cancelled.contains(e.code)) return; // the user backed out
+      throw AuthException(_message(e));
+    } catch (_) {
+      throw const AuthException('Google sign-in failed. Please try again.');
+    }
   }
 
   Future<void> sendPasswordReset(String email) async {
-    await Future.delayed(const Duration(milliseconds: 700));
-    // Real Firebase sends the email whether or not the account exists.
+    try {
+      await _auth.sendPasswordResetEmail(email: email.trim());
+    } on FirebaseAuthException catch (e) {
+      // Do not reveal whether an account exists for this address.
+      if (e.code == 'user-not-found') return;
+      throw AuthException(_message(e));
+    } catch (_) {
+      throw const AuthException('Something went wrong. Please try again.');
+    }
   }
 
   Future<void> signOut() async {
-    _user = null;
-    notifyListeners();
+    await _auth.signOut();
+  }
+
+  String _message(FirebaseAuthException e) {
+    switch (e.code) {
+      case 'invalid-email':
+        return 'Enter a valid email address.';
+      case 'user-disabled':
+        return 'This account has been disabled.';
+      case 'user-not-found':
+      case 'wrong-password':
+      case 'invalid-credential':
+      case 'invalid-login-credentials':
+        return 'Email or password is incorrect.';
+      case 'email-already-in-use':
+        return 'An account with this email already exists.';
+      case 'weak-password':
+        return 'Choose a stronger password (at least 8 characters).';
+      case 'network-request-failed':
+        return 'No internet connection. Check your network and try again.';
+      case 'too-many-requests':
+        return 'Too many attempts. Please wait a moment and try again.';
+      case 'operation-not-allowed':
+        return 'This sign-in method is not enabled in Firebase.';
+      default:
+        return 'Sign-in failed (${e.code}).';
+    }
+  }
+
+  @override
+  void dispose() {
+    _sub?.cancel();
+    super.dispose();
   }
 }

@@ -33,6 +33,9 @@ class GroceryItem {
   final DateTime? expiryDate;
   final double lowStockThreshold;
 
+  /// When the item was first stored (epoch milliseconds). Used for ordering.
+  final int? createdAt;
+
   const GroceryItem({
     required this.id,
     required this.name,
@@ -41,7 +44,37 @@ class GroceryItem {
     required this.unit,
     required this.lowStockThreshold,
     this.expiryDate,
+    this.createdAt,
   });
+
+  /// Fields stored in Firestore (the id is the document id, createdAt is added
+  /// by the inventory service).
+  Map<String, dynamic> toMap() => {
+        'name': name,
+        'category': category.name,
+        'quantity': quantity,
+        'unit': unit,
+        'lowStockThreshold': lowStockThreshold,
+        'expiryDate': expiryDate?.millisecondsSinceEpoch,
+      };
+
+  factory GroceryItem.fromMap(String id, Map<String, dynamic> m) {
+    final exp = m['expiryDate'];
+    return GroceryItem(
+      id: id,
+      name: (m['name'] ?? '') as String,
+      category: ItemCategory.values.firstWhere(
+        (c) => c.name == m['category'],
+        orElse: () => ItemCategory.other,
+      ),
+      quantity: (m['quantity'] as num?)?.toDouble() ?? 0,
+      unit: (m['unit'] ?? 'pcs') as String,
+      lowStockThreshold: (m['lowStockThreshold'] as num?)?.toDouble() ?? 1,
+      expiryDate:
+          exp is num ? DateTime.fromMillisecondsSinceEpoch(exp.toInt()) : null,
+      createdAt: (m['createdAt'] as num?)?.toInt(),
+    );
+  }
 
   bool get isLowStock => quantity <= lowStockThreshold;
 
