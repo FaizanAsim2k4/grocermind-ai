@@ -39,10 +39,10 @@ class _RegisterScreenState extends State<RegisterScreen> {
     });
     try {
       await context.read<AuthService>().register(
-        name: _name.text,
-        email: _email.text,
-        password: _password.text,
-      );
+            name: _name.text,
+            email: _email.text,
+            password: _password.text,
+          );
       // Router redirects to /home automatically.
     } on AuthException catch (e) {
       if (mounted) setState(() => _error = e.message);
@@ -93,11 +93,9 @@ class _RegisterScreenState extends State<RegisterScreen> {
                   prefixIcon: const Icon(Icons.lock_outline),
                   suffixIcon: IconButton(
                     tooltip: _hidePassword ? 'Show password' : 'Hide password',
-                    icon: Icon(
-                      _hidePassword
-                          ? Icons.visibility_outlined
-                          : Icons.visibility_off_outlined,
-                    ),
+                    icon: Icon(_hidePassword
+                        ? Icons.visibility_outlined
+                        : Icons.visibility_off_outlined),
                     onPressed: () =>
                         setState(() => _hidePassword = !_hidePassword),
                   ),
@@ -123,19 +121,15 @@ class _RegisterScreenState extends State<RegisterScreen> {
         const SizedBox(height: 24),
         if (_error != null) ErrorBanner(_error!),
         LoadingButton(
-          label: 'Create account',
-          loading: _loading,
-          onPressed: _submit,
-        ),
+            label: 'Create account', loading: _loading, onPressed: _submit),
+        const GoogleSignInSection(label: 'Sign up with Google'),
         const SizedBox(height: 16),
         Wrap(
           alignment: WrapAlignment.center,
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
-            Text(
-              'Already have an account?',
-              style: Theme.of(context).textTheme.bodyMedium,
-            ),
+            Text('Already have an account?',
+                style: Theme.of(context).textTheme.bodyMedium),
             TextButton(
               onPressed: () => context.go('/login'),
               child: const Text('Sign in'),

@@ -1,0 +1,47 @@
+{
+  "project_info": {
+    "project_number": "705182726702",
+    "project_id": "grocermind-ai",
+    "storage_bucket": "grocermind-ai.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:705182726702:android:78a650321b8b000b5a3dbf",
+        "android_client_info": {
+          "package_name": "com.grocermind.grocermind_ai"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "705182726702-d5rkpkr0q1i01qnuropk4v4opfr53mn3.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.grocermind.grocermind_ai",
+            "certificate_hash": "5f8ec6a0d4f9461681ddd4c4214842264bb1af4c"
+          }
+        },
+        {
+          "client_id": "705182726702-e6q5egpp6vu45c92huc7qnc4jc7afmo1.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDxSP78e-IZBS1SSxj4FPsPeXVG0QysoOc"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "705182726702-e6q5egpp6vu45c92huc7qnc4jc7afmo1.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

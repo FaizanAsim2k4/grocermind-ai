@@ -1,18 +1,28 @@
+import 'dart:async';
+
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart';
 
 import '../../models/grocery_item.dart';
 
-/// MOCK inventory (in memory). Starts with a few sample items so you can see
-/// every state. To start empty, delete the line `_items.addAll(_sample());`.
-/// With Firebase/Django later, only this file changes.
+/// Inventory stored in Cloud Firestore, one collection per user:
+///   users/{uid}/inventory/{itemId}
+///
+/// The public API is the same as the old in-memory version, so the screens,
+/// the voice commands and the receipt scanner did not need to change.
+/// Changes show up in the UI immediately (optimistic update) and are written to
+/// Firestore, which also queues writes while the phone is offline.
 class InventoryService extends ChangeNotifier {
-  InventoryService() {
-    _items.addAll(_sample());
-  }
-
-  final List<GroceryItem> _items = [];
+  final FirebaseFirestore _db = FirebaseFirestore.instance;
+  StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _sub;
+  String? _uid;
+  List<GroceryItem> _items = [];
+  bool _loading = false;
+  String? _error;
 
   List<GroceryItem> get items => List.unmodifiable(_items);
+  bool get loading => _loading;
+  String? get error => _error;
 
   List<GroceryItem> get lowStockItems =>
       _items.where((i) => i.isLowStock).toList();
@@ -20,6 +30,38 @@ class InventoryService extends ChangeNotifier {
   List<GroceryItem> get attentionItems => _items
       .where((i) => i.isLowStock || i.isExpired || i.expiresSoon)
       .toList();
+
+  CollectionReference<Map<String, dynamic>>? get _col => _uid == null
+      ? null
+      : _db.collection('users').doc(_uid).collection('inventory');
+
+  /// Called whenever the signed-in user changes. Does not notify listeners,
+  /// because it runs while widgets are building; the snapshot listener does.
+  void attach(String? uid) {
+    if (uid == _uid) return;
+    _sub?.cancel();
+    _sub = null;
+    _uid = uid;
+    _items = [];
+    _error = null;
+    _loading = uid != null;
+    if (uid == null) return;
+
+    _sub = _col!.orderBy('createdAt', descending: true).snapshots().listen(
+      (snap) {
+        _items =
+            snap.docs.map((d) => GroceryItem.fromMap(d.id, d.data())).toList();
+        _loading = false;
+        _error = null;
+        notifyListeners();
+      },
+      onError: (Object e) {
+        _loading = false;
+        _error = 'Could not load your pantry. Check your connection.';
+        notifyListeners();
+      },
+    );
+  }
 
   GroceryItem? byId(String id) {
     for (final i in _items) {
@@ -50,53 +92,107 @@ class InventoryService extends ChangeNotifier {
     return k;
   }
 
-  String newId() => DateTime.now().microsecondsSinceEpoch.toString();
+  String newId() =>
+      _col?.doc().id ?? DateTime.now().microsecondsSinceEpoch.toString();
+
+  GroceryItem _copy(GroceryItem i, {int? createdAt}) => GroceryItem(
+        id: i.id,
+        name: i.name,
+        category: i.category,
+        quantity: i.quantity,
+        unit: i.unit,
+        lowStockThreshold: i.lowStockThreshold,
+        expiryDate: i.expiryDate,
+        createdAt: createdAt ?? i.createdAt,
+      );
+
+  void _write(Future<void>? op) {
+    op?.catchError((Object e) {
+      _error = 'Could not save your changes. Check your connection.';
+      notifyListeners();
+    });
+  }
 
   void add(GroceryItem item) {
-    _items.insert(0, item);
+    final now = DateTime.now().millisecondsSinceEpoch;
+    _items = [_copy(item, createdAt: now), ..._items];
     notifyListeners();
+    _write(_col?.doc(item.id).set({...item.toMap(), 'createdAt': now}));
   }
 
   void update(GroceryItem item) {
     final index = _items.indexWhere((i) => i.id == item.id);
     if (index == -1) return;
-    _items[index] = item;
+    final list = [..._items];
+    list[index] = _copy(item, createdAt: _items[index].createdAt);
+    _items = list;
     notifyListeners();
+    // merge keeps createdAt; the explicit null clears a removed expiry date.
+    _write(_col?.doc(item.id).set(item.toMap(), SetOptions(merge: true)));
   }
 
   /// Returns the index the item had, so it can be restored (undo).
   int remove(String id) {
     final index = _items.indexWhere((i) => i.id == id);
     if (index == -1) return 0;
-    _items.removeAt(index);
+    final list = [..._items]..removeAt(index);
+    _items = list;
     notifyListeners();
+    _write(_col?.doc(id).delete());
     return index;
   }
 
   void restore(GroceryItem item, int index) {
-    _items.insert(index.clamp(0, _items.length), item);
+    final created = item.createdAt ?? DateTime.now().millisecondsSinceEpoch;
+    final list = [..._items];
+    list.insert(index.clamp(0, list.length), _copy(item, createdAt: created));
+    _items = list;
     notifyListeners();
+    _write(_col?.doc(item.id).set({...item.toMap(), 'createdAt': created}));
   }
 
-  List<GroceryItem> _sample() {
+  /// Adds a few demo items (handy for presentations and testing).
+  Future<void> addSampleItems() async {
+    final col = _col;
+    if (col == null) return;
     final now = DateTime.now();
     DateTime inDays(int d) => now.add(Duration(days: d));
-    return [
+
+    final samples = <GroceryItem>[
       GroceryItem(
-          id: 's1', name: 'Milk', category: ItemCategory.dairy,
+          id: '', name: 'Milk', category: ItemCategory.dairy,
           quantity: 1, unit: 'L', lowStockThreshold: 2, expiryDate: inDays(2)),
       GroceryItem(
-          id: 's2', name: 'Eggs', category: ItemCategory.dairy,
+          id: '', name: 'Eggs', category: ItemCategory.dairy,
           quantity: 12, unit: 'pcs', lowStockThreshold: 6, expiryDate: inDays(10)),
       GroceryItem(
-          id: 's3', name: 'Basmati rice', category: ItemCategory.pantry,
+          id: '', name: 'Basmati rice', category: ItemCategory.pantry,
           quantity: 5, unit: 'kg', lowStockThreshold: 1),
       GroceryItem(
-          id: 's4', name: 'Tomatoes', category: ItemCategory.produce,
+          id: '', name: 'Tomatoes', category: ItemCategory.produce,
           quantity: 0.5, unit: 'kg', lowStockThreshold: 1, expiryDate: inDays(1)),
       GroceryItem(
-          id: 's5', name: 'Bread', category: ItemCategory.bakery,
+          id: '', name: 'Bread', category: ItemCategory.bakery,
           quantity: 1, unit: 'pack', lowStockThreshold: 1, expiryDate: inDays(-1)),
     ];
+
+    final batch = _db.batch();
+    var stamp = now.millisecondsSinceEpoch;
+    for (final s in samples) {
+      batch.set(col.doc(), {...s.toMap(), 'createdAt': stamp});
+      stamp -= 1000;
+    }
+    try {
+      await batch.commit();
+    } catch (_) {
+      _error = 'Could not add the sample items. Check your connection.';
+      notifyListeners();
+    }
+  }
+
+  @override
+  void dispose() {
+    _sub?.cancel();
+    super.dispose();
   }
 }
