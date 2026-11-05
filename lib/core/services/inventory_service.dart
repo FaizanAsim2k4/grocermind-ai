@@ -20,6 +20,10 @@ class InventoryService extends ChangeNotifier {
   bool _loading = false;
   String? _error;
 
+  /// Called when an update lowers an item's quantity, so the usage history
+  /// can learn from it. Wired up in main.dart.
+  void Function(GroceryItem item, double amount)? onConsumed;
+
   List<GroceryItem> get items => List.unmodifiable(_items);
   bool get loading => _loading;
   String? get error => _error;
@@ -123,10 +127,13 @@ class InventoryService extends ChangeNotifier {
   void update(GroceryItem item) {
     final index = _items.indexWhere((i) => i.id == item.id);
     if (index == -1) return;
+    final before = _items[index];
     final list = [..._items];
     list[index] = _copy(item, createdAt: _items[index].createdAt);
     _items = list;
     notifyListeners();
+    final used = before.quantity - item.quantity;
+    if (used > 0 && before.unit == item.unit) onConsumed?.call(before, used);
     // merge keeps createdAt; the explicit null clears a removed expiry date.
     _write(_col?.doc(item.id).set(item.toMap(), SetOptions(merge: true)));
   }
