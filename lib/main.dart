@@ -7,6 +7,7 @@ import 'core/router/app_router.dart';
 import 'core/services/auth_service.dart';
 import 'core/services/consumption_service.dart';
 import 'core/services/inventory_service.dart';
+import 'core/services/meal_plan_service.dart';
 import 'core/services/scan_history_service.dart';
 import 'core/services/voice_history_service.dart';
 import 'core/theme/app_theme.dart';
@@ -38,6 +39,10 @@ class GrocerMindApp extends StatelessWidget {
           update: (_, auth, usage, inventory) => inventory!
             ..onConsumed = usage.log
             ..attach(auth.user?.uid),
+        ),
+        ChangeNotifierProxyProvider<AuthService, MealPlanService>(
+          create: (_) => MealPlanService(),
+          update: (_, auth, meals) => meals!..attach(auth.user?.uid),
         ),
         ChangeNotifierProvider(create: (_) => VoiceHistoryService()),
         ChangeNotifierProvider(create: (_) => ScanHistoryService()),
