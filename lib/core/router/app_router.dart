@@ -8,6 +8,7 @@ import '../../features/auth/splash_screen.dart';
 import '../../features/home/home_screen.dart';
 import '../../features/inventory/inventory_screen.dart';
 import '../../features/inventory/item_form_screen.dart';
+import '../../features/meals/meal_planner_screen.dart';
 import '../../features/ocr/scan_screen.dart';
 import '../../features/placeholder/placeholder_screen.dart';
 import '../../features/predictions/predictions_screen.dart';
@@ -55,14 +56,8 @@ GoRouter createRouter(AuthService auth) {
           ]),
           StatefulShellBranch(routes: [
             GoRoute(
-              path: '/meals',
-              builder: (_, __) => const PlaceholderScreen(
-                title: 'Meal planner',
-                message:
-                    'Weekly meal plans built from your pantry arrive in Sprint 6.',
-                icon: Icons.restaurant_menu_outlined,
-              ),
-            ),
+                path: '/meals',
+                builder: (_, __) => const MealPlannerScreen()),
           ]),
           StatefulShellBranch(routes: [
             GoRoute(
