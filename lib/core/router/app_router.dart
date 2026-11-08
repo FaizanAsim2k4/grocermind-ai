@@ -8,8 +8,10 @@ import '../../features/auth/splash_screen.dart';
 import '../../features/home/home_screen.dart';
 import '../../features/inventory/inventory_screen.dart';
 import '../../features/inventory/item_form_screen.dart';
+import '../../features/meals/meal_planner_screen.dart';
 import '../../features/ocr/scan_screen.dart';
 import '../../features/placeholder/placeholder_screen.dart';
+import '../../features/predictions/predictions_screen.dart';
 import '../../features/profile/profile_screen.dart';
 import '../../features/shell/main_shell.dart';
 import '../../features/voice/voice_screen.dart';
@@ -54,14 +56,8 @@ GoRouter createRouter(AuthService auth) {
           ]),
           StatefulShellBranch(routes: [
             GoRoute(
-              path: '/meals',
-              builder: (_, __) => const PlaceholderScreen(
-                title: 'Meal planner',
-                message:
-                    'Weekly meal plans built from your pantry arrive in Sprint 6.',
-                icon: Icons.restaurant_menu_outlined,
-              ),
-            ),
+                path: '/meals',
+                builder: (_, __) => const MealPlannerScreen()),
           ]),
           StatefulShellBranch(routes: [
             GoRoute(
@@ -85,6 +81,9 @@ GoRouter createRouter(AuthService auth) {
           path: '/inventory/add', builder: (_, __) => const ItemFormScreen()),
       GoRoute(path: '/voice', builder: (_, __) => const VoiceScreen()),
       GoRoute(path: '/scan', builder: (_, __) => const ScanScreen()),
+      GoRoute(
+          path: '/predictions',
+          builder: (_, __) => const PredictionsScreen()),
       GoRoute(
         path: '/inventory/edit/:id',
         builder: (_, state) =>
