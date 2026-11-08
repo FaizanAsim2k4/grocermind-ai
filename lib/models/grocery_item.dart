@@ -102,3 +102,16 @@ class GroceryItem {
     return null;
   }
 }
+
+/// Lower-cases a name and folds simple plurals so "Egg" and "Eggs" match.
+String nameKey(String name) {
+  var k = name.trim().toLowerCase();
+  if (k.endsWith('ies') && k.length > 4) {
+    k = '${k.substring(0, k.length - 3)}y';
+  } else if (k.endsWith('oes') && k.length > 4) {
+    k = k.substring(0, k.length - 2);
+  } else if (k.endsWith('s') && !k.endsWith('ss') && k.length > 2) {
+    k = k.substring(0, k.length - 1);
+  }
+  return k;
+}

@@ -1,6 +1,6 @@
-import 'package:flutter/material.dart' show Icons;
 import 'package:go_router/go_router.dart';
 
+import '../../features/analytics/analytics_screen.dart';
 import '../../features/auth/forgot_password_screen.dart';
 import '../../features/auth/login_screen.dart';
 import '../../features/auth/register_screen.dart';
@@ -10,7 +10,6 @@ import '../../features/inventory/inventory_screen.dart';
 import '../../features/inventory/item_form_screen.dart';
 import '../../features/meals/meal_planner_screen.dart';
 import '../../features/ocr/scan_screen.dart';
-import '../../features/placeholder/placeholder_screen.dart';
 import '../../features/predictions/predictions_screen.dart';
 import '../../features/profile/profile_screen.dart';
 import '../../features/shell/main_shell.dart';
@@ -61,13 +60,8 @@ GoRouter createRouter(AuthService auth) {
           ]),
           StatefulShellBranch(routes: [
             GoRoute(
-              path: '/analytics',
-              builder: (_, __) => const PlaceholderScreen(
-                title: 'Analytics',
-                message: 'Spending and usage charts arrive in Sprint 7.',
-                icon: Icons.insights_outlined,
-              ),
-            ),
+                path: '/analytics',
+                builder: (_, __) => const AnalyticsScreen()),
           ]),
           StatefulShellBranch(routes: [
             GoRoute(
