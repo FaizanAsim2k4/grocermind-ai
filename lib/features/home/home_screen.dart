@@ -76,6 +76,12 @@ class HomeScreen extends StatelessWidget {
               ),
             ],
           ),
+          const SizedBox(height: 12),
+          _QuickAction(
+            icon: Icons.trending_up,
+            label: "Next week's shopping list",
+            onTap: () => context.push('/predictions'),
+          ),
           const SizedBox(height: 28),
           Text('Needs attention',
               style: Theme.of(context).textTheme.titleLarge),
