@@ -15,7 +15,8 @@ import '../../models/grocery_item.dart';
 class InventoryService extends ChangeNotifier {
   final FirebaseFirestore _db = FirebaseFirestore.instance;
   StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _sub;
-  String? _uid;
+  String? _path;
+  bool _pending = false;
   List<GroceryItem> _items = [];
   bool _loading = false;
   String? _error;
@@ -23,6 +24,9 @@ class InventoryService extends ChangeNotifier {
   /// Called when an update lowers an item's quantity, so the usage history
   /// can learn from it. Wired up in main.dart.
   void Function(GroceryItem item, double amount)? onConsumed;
+
+  /// Called when an item becomes low or drops further while low.
+  void Function(GroceryItem item)? onLowStock;
 
   List<GroceryItem> get items => List.unmodifiable(_items);
   bool get loading => _loading;
@@ -35,21 +39,23 @@ class InventoryService extends ChangeNotifier {
       .where((i) => i.isLowStock || i.isExpired || i.expiresSoon)
       .toList();
 
-  CollectionReference<Map<String, dynamic>>? get _col => _uid == null
-      ? null
-      : _db.collection('users').doc(_uid).collection('inventory');
+  CollectionReference<Map<String, dynamic>>? get _col =>
+      _path == null ? null : _db.doc(_path!).collection('inventory');
 
-  /// Called whenever the signed-in user changes. Does not notify listeners,
-  /// because it runs while widgets are building; the snapshot listener does.
-  void attach(String? uid) {
-    if (uid == _uid) return;
+  /// [path] is users/{uid} or groups/{gid}; [pending] means we do not know yet
+  /// which one applies. Does not notify listeners, because it runs while
+  /// widgets are building; the snapshot listener does.
+  void attach(String? path, {bool pending = false}) {
+    final target = pending ? null : path;
+    if (target == _path && pending == _pending) return;
     _sub?.cancel();
     _sub = null;
-    _uid = uid;
+    _path = target;
+    _pending = pending;
     _items = [];
     _error = null;
-    _loading = uid != null;
-    if (uid == null) return;
+    _loading = pending || target != null;
+    if (target == null) return;
 
     _sub = _col!.orderBy('createdAt', descending: true).snapshots().listen(
       (snap) {
@@ -122,6 +128,7 @@ class InventoryService extends ChangeNotifier {
     _items = [_copy(item, createdAt: now), ..._items];
     notifyListeners();
     _write(_col?.doc(item.id).set({...item.toMap(), 'createdAt': now}));
+    if (item.isLowStock) onLowStock?.call(item);
   }
 
   void update(GroceryItem item) {
@@ -134,6 +141,10 @@ class InventoryService extends ChangeNotifier {
     notifyListeners();
     final used = before.quantity - item.quantity;
     if (used > 0 && before.unit == item.unit) onConsumed?.call(before, used);
+    if (item.isLowStock &&
+        (!before.isLowStock || item.quantity < before.quantity)) {
+      onLowStock?.call(item);
+    }
     // merge keeps createdAt; the explicit null clears a removed expiry date.
     _write(_col?.doc(item.id).set(item.toMap(), SetOptions(merge: true)));
   }

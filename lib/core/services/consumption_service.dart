@@ -13,7 +13,8 @@ import '../../models/grocery_item.dart';
 class ConsumptionService extends ChangeNotifier {
   final FirebaseFirestore _db = FirebaseFirestore.instance;
   StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _sub;
-  String? _uid;
+  String? _path;
+  bool _pending = false;
   List<ConsumptionEvent> _events = [];
   bool _loading = false;
   String? _error;
@@ -22,20 +23,21 @@ class ConsumptionService extends ChangeNotifier {
   bool get loading => _loading;
   String? get error => _error;
 
-  CollectionReference<Map<String, dynamic>>? get _col => _uid == null
-      ? null
-      : _db.collection('users').doc(_uid).collection('consumption');
+  CollectionReference<Map<String, dynamic>>? get _col =>
+      _path == null ? null : _db.doc(_path!).collection('consumption');
 
   /// Does not notify listeners: it runs while widgets are building.
-  void attach(String? uid) {
-    if (uid == _uid) return;
+  void attach(String? path, {bool pending = false}) {
+    final target = pending ? null : path;
+    if (target == _path && pending == _pending) return;
     _sub?.cancel();
     _sub = null;
-    _uid = uid;
+    _path = target;
+    _pending = pending;
     _events = [];
     _error = null;
-    _loading = uid != null;
-    if (uid == null) return;
+    _loading = pending || target != null;
+    if (target == null) return;
 
     _sub = _col!
         .orderBy('at', descending: true)

@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 
 import '../../core/services/auth_service.dart';
 import '../../core/services/inventory_service.dart';
+import '../../core/services/notification_service.dart';
 import '../../core/theme/app_theme.dart';
 import '../inventory/widgets/item_tile.dart';
 
@@ -29,6 +30,7 @@ class HomeScreen extends StatelessWidget {
                     fontWeight: FontWeight.w800, color: AppColors.basil)),
           ],
         ),
+        actions: const [_BellButton()],
       ),
       body: ListView(
         padding: const EdgeInsets.all(20),
@@ -129,6 +131,24 @@ class HomeScreen extends StatelessWidget {
             ),
           ],
         ],
+      ),
+    );
+  }
+}
+
+class _BellButton extends StatelessWidget {
+  const _BellButton();
+
+  @override
+  Widget build(BuildContext context) {
+    final unread = context.watch<NotificationService>().unread;
+    return IconButton(
+      tooltip: 'Notifications',
+      onPressed: () => context.push('/notifications'),
+      icon: Badge(
+        isLabelVisible: unread > 0,
+        label: Text(unread > 9 ? '9+' : '$unread'),
+        child: const Icon(Icons.notifications_outlined),
       ),
     );
   }
