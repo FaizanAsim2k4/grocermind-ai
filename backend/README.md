@@ -1,0 +1,29 @@
+# GrocerMind AI backend (Django REST + PostgreSQL)
+
+Milestone 1: auth, groups, inventory, consumption logs, notifications, analytics.
+
+## Run it (Windows PowerShell)
+    cd backend
+    python -m venv .venv
+    .venv\Scripts\Activate.ps1
+    pip install -r requirements.txt
+    copy .env.example .env      # then edit .env (Postgres password)
+    python manage.py migrate
+    python manage.py runserver 0.0.0.0:8000
+
+Android emulator reaches it at http://10.0.2.2:8000/api/
+
+## Test
+    python manage.py test
+
+## Auth
+Every endpoint except GET /api/categories needs `Authorization: Bearer <Firebase ID token>`.
+The app calls POST /api/auth/session once after sign-in to create/read its profile.
+
+## Endpoints (Phase 2 table)
+POST /api/auth/session | GET,PATCH /api/auth/session
+POST /api/groups/create | POST /api/groups/join | GET /api/groups/{id} | GET /api/groups/{id}/members
+GET /api/inventory/{group_id} | POST /api/inventory/add | PUT,DELETE /api/inventory/{item_id} | GET /api/inventory/{group_id}/low-stock
+GET /api/notifications/{user_id} | PATCH /api/notifications/{id}/read | DELETE /api/notifications/clear/{user_id}
+GET /api/analytics/{group_id}/summary?month=YYYY-MM | GET /api/analytics/{group_id}/logs
+GET /api/categories | POST /api/categories/add
