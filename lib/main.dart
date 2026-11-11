@@ -6,8 +6,10 @@ import 'package:provider/provider.dart';
 import 'core/router/app_router.dart';
 import 'core/services/auth_service.dart';
 import 'core/services/consumption_service.dart';
+import 'core/services/household_service.dart';
 import 'core/services/inventory_service.dart';
 import 'core/services/meal_plan_service.dart';
+import 'core/services/notification_service.dart';
 import 'core/services/scan_history_service.dart';
 import 'core/services/voice_history_service.dart';
 import 'core/theme/app_theme.dart';
@@ -27,22 +29,35 @@ class GrocerMindApp extends StatelessWidget {
     return MultiProvider(
       providers: [
         ChangeNotifierProvider(create: (_) => AuthService()),
-        // The inventory follows whoever is signed in: each user gets their own
-        // collection users/{uid}/inventory in Firestore.
-        ChangeNotifierProxyProvider<AuthService, ConsumptionService>(
+        // Every data service follows the "space" chosen by HouseholdService:
+        // users/{uid} when alone, groups/{gid} inside a household.
+        ChangeNotifierProxyProvider<AuthService, HouseholdService>(
+          create: (_) => HouseholdService(),
+          update: (_, auth, household) => household!..attach(auth.user),
+        ),
+        ChangeNotifierProxyProvider2<AuthService, HouseholdService,
+            NotificationService>(
+          create: (_) => NotificationService(),
+          update: (_, auth, h, notes) => notes!
+            ..attach(h.spacePath, auth.user?.uid, pending: h.resolving),
+        ),
+        ChangeNotifierProxyProvider<HouseholdService, ConsumptionService>(
           create: (_) => ConsumptionService(),
-          update: (_, auth, usage) => usage!..attach(auth.user?.uid),
+          update: (_, h, usage) =>
+              usage!..attach(h.spacePath, pending: h.resolving),
         ),
-        ChangeNotifierProxyProvider2<AuthService, ConsumptionService,
-            InventoryService>(
+        ChangeNotifierProxyProvider3<HouseholdService, ConsumptionService,
+            NotificationService, InventoryService>(
           create: (_) => InventoryService(),
-          update: (_, auth, usage, inventory) => inventory!
+          update: (_, h, usage, notes, inventory) => inventory!
             ..onConsumed = usage.log
-            ..attach(auth.user?.uid),
+            ..onLowStock = notes.lowStock
+            ..attach(h.spacePath, pending: h.resolving),
         ),
-        ChangeNotifierProxyProvider<AuthService, MealPlanService>(
+        ChangeNotifierProxyProvider<HouseholdService, MealPlanService>(
           create: (_) => MealPlanService(),
-          update: (_, auth, meals) => meals!..attach(auth.user?.uid),
+          update: (_, h, meals) =>
+              meals!..attach(h.spacePath, pending: h.resolving),
         ),
         ChangeNotifierProvider(create: (_) => VoiceHistoryService()),
         ChangeNotifierProvider(create: (_) => ScanHistoryService()),

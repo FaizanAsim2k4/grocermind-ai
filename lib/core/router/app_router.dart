@@ -6,9 +6,11 @@ import '../../features/auth/login_screen.dart';
 import '../../features/auth/register_screen.dart';
 import '../../features/auth/splash_screen.dart';
 import '../../features/home/home_screen.dart';
+import '../../features/household/household_screen.dart';
 import '../../features/inventory/inventory_screen.dart';
 import '../../features/inventory/item_form_screen.dart';
 import '../../features/meals/meal_planner_screen.dart';
+import '../../features/notifications/notifications_screen.dart';
 import '../../features/ocr/scan_screen.dart';
 import '../../features/predictions/predictions_screen.dart';
 import '../../features/profile/profile_screen.dart';
@@ -73,6 +75,11 @@ GoRouter createRouter(AuthService auth) {
       // Full-screen forms (cover the bottom bar)
       GoRoute(
           path: '/inventory/add', builder: (_, __) => const ItemFormScreen()),
+      GoRoute(
+          path: '/notifications',
+          builder: (_, __) => const NotificationsScreen()),
+      GoRoute(
+          path: '/household', builder: (_, __) => const HouseholdScreen()),
       GoRoute(path: '/voice', builder: (_, __) => const VoiceScreen()),
       GoRoute(path: '/scan', builder: (_, __) => const ScanScreen()),
       GoRoute(

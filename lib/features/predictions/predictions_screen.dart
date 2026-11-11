@@ -2,8 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/services/consumption_service.dart';
+import '../../core/services/household_service.dart';
 import '../../core/services/inventory_service.dart';
+import '../../core/services/notification_service.dart';
 import '../../core/theme/app_theme.dart';
+import '../../models/app_notification.dart';
 import '../../models/grocery_item.dart';
 import '../voice/voice_applier.dart';
 import '../voice/voice_parser.dart';
@@ -20,12 +23,75 @@ class _PredictionsScreenState extends State<PredictionsScreen> {
   final PredictionEngine _engine = MovingAveragePredictionEngine();
   PredictionResult? _result;
 
-  void _generate() {
+  int _guests = 0;
+
+  void _generate({bool announce = false}) {
     final usage = context.read<ConsumptionService>();
     final inv = context.read<InventoryService>();
-    setState(() {
-      _result = _engine.predict(events: usage.events, inventory: inv.items);
-    });
+    final notes = context.read<NotificationService>();
+    final size = context.read<HouseholdService>().householdSize;
+    final result = _engine.predict(
+      events: usage.events,
+      inventory: inv.items,
+      guests: _guests,
+      householdSize: size,
+    );
+    setState(() => _result = result);
+    if (announce && !result.insufficientData) {
+      notes.notify(
+        NotificationType.predictionReady,
+        result.toBuy.isEmpty
+            ? 'Your weekly forecast is ready. You are well stocked.'
+            : 'Your weekly forecast is ready: ${result.toBuy.length} '
+                'item${result.toBuy.length == 1 ? '' : 's'} to buy.',
+      );
+    }
+  }
+
+  void _setGuests(int g) {
+    final v = g.clamp(0, 20);
+    if (v == _guests) return;
+    setState(() => _guests = v);
+    final r = _result;
+    if (r != null && !r.insufficientData) _generate();
+  }
+
+  Widget _guestCard() {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: AppColors.line),
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.people_outline, color: AppColors.basil),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Text('Guests this week',
+                style: Theme.of(context).textTheme.titleMedium),
+          ),
+          IconButton(
+            tooltip: 'Fewer guests',
+            icon: const Icon(Icons.remove_circle_outline),
+            onPressed: _guests == 0 ? null : () => _setGuests(_guests - 1),
+          ),
+          SizedBox(
+            width: 28,
+            child: Text('$_guests',
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                    fontSize: 18, fontWeight: FontWeight.w800)),
+          ),
+          IconButton(
+            tooltip: 'More guests',
+            icon: const Icon(Icons.add_circle_outline),
+            onPressed: () => _setGuests(_guests + 1),
+          ),
+        ],
+      ),
+    );
   }
 
   void _bought(Prediction p) {
@@ -113,9 +179,11 @@ class _PredictionsScreenState extends State<PredictionsScreen> {
           textAlign: TextAlign.center,
           style: Theme.of(context).textTheme.bodyMedium,
         ),
-        const SizedBox(height: 24),
+        const SizedBox(height: 20),
+        _guestCard(),
+        const SizedBox(height: 16),
         FilledButton.icon(
-          onPressed: _generate,
+          onPressed: () => _generate(announce: true),
           icon: const Icon(Icons.auto_graph),
           label: const Text('Generate predictions'),
         ),
@@ -184,7 +252,7 @@ class _PredictionsScreenState extends State<PredictionsScreen> {
             IconButton(
               tooltip: 'Refresh',
               icon: const Icon(Icons.refresh),
-              onPressed: _generate,
+              onPressed: () => _generate(announce: true),
             ),
           ],
         ),
@@ -193,6 +261,8 @@ class _PredictionsScreenState extends State<PredictionsScreen> {
           'model ${r.modelVersion}',
           style: Theme.of(context).textTheme.bodyMedium,
         ),
+        const SizedBox(height: 12),
+        _guestCard(),
         const SizedBox(height: 16),
         if (toBuy.isEmpty)
           Container(

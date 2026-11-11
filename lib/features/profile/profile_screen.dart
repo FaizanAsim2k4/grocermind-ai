@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/services/auth_service.dart';
 import '../../core/services/consumption_service.dart';
+import '../../core/services/household_service.dart';
 import '../../core/services/inventory_service.dart';
 import '../../core/theme/app_theme.dart';
 
@@ -39,7 +41,9 @@ class ProfileScreen extends StatelessWidget {
           Center(
               child: Text(user?.email ?? '',
                   style: Theme.of(context).textTheme.bodyMedium)),
-          const SizedBox(height: 32),
+          const SizedBox(height: 24),
+          const _HouseholdTile(),
+          const SizedBox(height: 24),
           OutlinedButton.icon(
             onPressed: () async {
               final messenger = ScaffoldMessenger.of(context);
@@ -91,6 +95,34 @@ class ProfileScreen extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _HouseholdTile extends StatelessWidget {
+  const _HouseholdTile();
+
+  @override
+  Widget build(BuildContext context) {
+    final h = context.watch<HouseholdService>();
+    final subtitle = h.resolving
+        ? 'Loading...'
+        : h.inHousehold
+            ? '${h.household?.name ?? 'Household'}  ·  ${h.members.length} '
+                '${h.members.length == 1 ? 'member' : 'members'}'
+            : 'Share your pantry with family';
+    return Material(
+      color: AppColors.mint,
+      borderRadius: BorderRadius.circular(16),
+      child: ListTile(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        leading: const Icon(Icons.groups_outlined, color: AppColors.basil),
+        title: const Text('Household',
+            style: TextStyle(fontWeight: FontWeight.w700)),
+        subtitle: Text(subtitle),
+        trailing: const Icon(Icons.chevron_right),
+        onTap: () => context.push('/household'),
       ),
     );
   }

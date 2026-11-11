@@ -69,8 +69,14 @@ abstract class PredictionEngine {
     required List<ConsumptionEvent> events,
     required List<GroceryItem> inventory,
     DateTime? now,
+    int guests = 0,
+    int householdSize = 1,
   });
 }
+
+/// Extra demand from guests: 2 guests in a household of 4 means 1.5x.
+double guestFactor(int guests, int householdSize) =>
+    1 + math.max(0, guests) / math.max(1, householdSize);
 
 /// Baseline model: weighted moving average of the last four weeks of use, with
 /// the newest weeks counting more. Confidence rises with the amount of history
@@ -87,8 +93,11 @@ class MovingAveragePredictionEngine implements PredictionEngine {
     required List<ConsumptionEvent> events,
     required List<GroceryItem> inventory,
     DateTime? now,
+    int guests = 0,
+    int householdSize = 1,
   }) {
     final t = now ?? DateTime.now();
+    final factor = guestFactor(guests, householdSize);
 
     if (events.length < minEvents) {
       return _insufficient(t, events.length, 0,
@@ -110,7 +119,7 @@ class MovingAveragePredictionEngine implements PredictionEngine {
 
     final out = <Prediction>[];
     for (final g in groups.values) {
-      final p = _forecast(g, stock[_key(g.first.name)], t);
+      final p = _forecast(g, stock[_key(g.first.name)], t, factor);
       if (p != null) out.add(p);
     }
     if (out.isEmpty) {
@@ -150,7 +159,8 @@ class MovingAveragePredictionEngine implements PredictionEngine {
   }
 
   Prediction? _forecast(
-      List<ConsumptionEvent> group, GroceryItem? item, DateTime now) {
+      List<ConsumptionEvent> group, GroceryItem? item, DateTime now,
+      [double factor = 1.0]) {
     if (group.length < 2) return null;
 
     // Use only records in the unit most recently used for this item.
@@ -189,7 +199,7 @@ class MovingAveragePredictionEngine implements PredictionEngine {
       weighted += w * totals[i];
       weightSum += w;
     }
-    final forecast = math.max(0.0, weighted / weightSum);
+    final forecast = math.max(0.0, weighted / weightSum) * factor;
     if (forecast <= 0) return null;
 
     final mean = totals.reduce((a, b) => a + b) / weeks;

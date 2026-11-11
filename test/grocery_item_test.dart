@@ -14,8 +14,10 @@ void main() {
       expiryDate: expiry,
     );
 
-    final back =
-        GroceryItem.fromMap('abc', {...item.toMap(), 'createdAt': 1234});
+    final back = GroceryItem.fromMap('abc', {
+      ...item.toMap(),
+      'createdAt': 1234,
+    });
 
     expect(back.id, 'abc');
     expect(back.name, 'Milk');
