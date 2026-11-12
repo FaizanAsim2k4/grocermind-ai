@@ -2,8 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
+import '../../core/services/household_service.dart';
 import '../../core/services/inventory_service.dart';
 import '../../core/services/meal_plan_service.dart';
+import '../../core/services/remote_ai.dart';
 import '../../core/theme/app_theme.dart';
 import '../../models/meal_plan.dart';
 import 'meal_plan_engine.dart';
@@ -29,7 +31,11 @@ class MealPlannerScreen extends StatefulWidget {
 }
 
 class _MealPlannerScreenState extends State<MealPlannerScreen> {
+  /// On-phone planner, used whenever the server cannot be reached.
   final MealPlanEngine _engine = MealPlanEngine();
+  final RemoteAi _remote = RemoteAi();
+  bool _busy = false;
+  String _notes = '';
   DateTime? _selected;
   Diet _diet = Diet.everything;
   bool _expiringFirst = true;
@@ -37,19 +43,38 @@ class _MealPlannerScreenState extends State<MealPlannerScreen> {
 
   // ------------------------------------------------------------- actions
 
-  void _generate() {
-    final inv = context.read<InventoryService>();
+  Future<void> _generate() async {
+    if (_busy) return;
+    final items = context.read<InventoryService>().items;
     final service = context.read<MealPlanService>();
+    final size = context.read<HouseholdService>().householdSize;
     final messenger = ScaffoldMessenger.of(context);
     final now = DateTime.now();
+    final start = DateTime(now.year, now.month, now.day);
+    setState(() => _busy = true);
 
-    final result = _engine.generate(
-      inventory: inv.items,
-      start: DateTime(now.year, now.month, now.day),
-      diet: _diet,
-      preferExpiring: _expiringFirst,
-      seed: now.millisecondsSinceEpoch,
-    );
+    MealPlanResult result;
+    try {
+      result = await _remote.mealPlan(
+        inventory: items,
+        start: start,
+        diet: _diet,
+        preferExpiring: _expiringFirst,
+        notes: _notes,
+        householdSize: size,
+      );
+    } catch (_) {
+      // Server offline, not configured or rate limited: use the phone planner.
+      result = _engine.generate(
+        inventory: items,
+        start: start,
+        diet: _diet,
+        preferExpiring: _expiringFirst,
+        seed: now.millisecondsSinceEpoch,
+      );
+    }
+    if (!mounted) return;
+    setState(() => _busy = false);
 
     if (result.plan == null) {
       // TC-17: nothing to cook with.
@@ -69,6 +94,7 @@ class _MealPlannerScreenState extends State<MealPlannerScreen> {
   Future<void> _preferences() async {
     var diet = _diet;
     var expiring = _expiringFirst;
+    final notesField = TextEditingController(text: _notes);
     final go = await showModalBottomSheet<bool>(
       context: context,
       showDragHandle: true,
@@ -108,6 +134,16 @@ class _MealPlannerScreenState extends State<MealPlannerScreen> {
                 onChanged: (v) => setSheet(() => expiring = v),
               ),
               const SizedBox(height: 8),
+              TextField(
+                controller: notesField,
+                maxLength: 120,
+                decoration: const InputDecoration(
+                  labelText: 'Anything else? (optional)',
+                  hintText: 'e.g. no spicy food, quick dinners',
+                  helperText: 'Used when the AI planner is available.',
+                ),
+              ),
+              const SizedBox(height: 8),
               FilledButton(
                 onPressed: () => Navigator.of(ctx).pop(true),
                 child: const Text('Generate plan'),
@@ -121,6 +157,7 @@ class _MealPlannerScreenState extends State<MealPlannerScreen> {
       setState(() {
         _diet = diet;
         _expiringFirst = expiring;
+        _notes = notesField.text.trim();
       });
       _generate();
     }
@@ -264,9 +301,15 @@ class _MealPlannerScreenState extends State<MealPlannerScreen> {
           const SizedBox(height: 16),
         ],
         FilledButton.icon(
-          onPressed: _generate,
-          icon: const Icon(Icons.auto_awesome),
-          label: const Text('Generate 7-day plan'),
+          onPressed: _busy ? null : _generate,
+          icon: _busy
+              ? const SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : const Icon(Icons.auto_awesome),
+          label: Text(_busy ? 'Planning your week...' : 'Generate 7-day plan'),
         ),
         TextButton(
           onPressed: _preferences,
@@ -297,7 +340,7 @@ class _MealPlannerScreenState extends State<MealPlannerScreen> {
                 ),
               ),
               TextButton.icon(
-                onPressed: _generate,
+                onPressed: _busy ? null : _generate,
                 icon: const Icon(Icons.refresh, size: 18),
                 label: const Text('Regenerate'),
               ),
