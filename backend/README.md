@@ -27,3 +27,18 @@ GET /api/inventory/{group_id} | POST /api/inventory/add | PUT,DELETE /api/invent
 GET /api/notifications/{user_id} | PATCH /api/notifications/{id}/read | DELETE /api/notifications/clear/{user_id}
 GET /api/analytics/{group_id}/summary?month=YYYY-MM | GET /api/analytics/{group_id}/logs
 GET /api/categories | POST /api/categories/add
+
+## Milestone 2 – Claude features
+
+Needs `ANTHROPIC_API_KEY` in `.env` (server only, never in the app or git). Without it the AI endpoints answer 503 `AINotConfigured`; predictions still work with template explanations.
+
+| Endpoint | What it does |
+|---|---|
+| POST `/api/predictions/generate/{group_id}` | scikit-learn weekly forecast + Claude explanations (`{"guests": n}` optional) |
+| GET `/api/predictions/{group_id}` | latest predictions |
+| POST `/api/meals/generate` | 7-day plan from stock (`group_id`, `start_date`, `guests`, `preferences`) |
+| GET `/api/meals/{group_id}` | latest meal plan |
+| POST `/api/ocr/scan` | multipart `group_id` + `image_file`, Claude vision reads the receipt |
+| GET `/api/ocr/history/{group_id}` | past scans |
+
+AI calls are limited per user (`AI_RATE_LIMIT`, default 40/hour).

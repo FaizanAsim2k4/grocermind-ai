@@ -17,6 +17,11 @@ ALLOWED_HOSTS = [h for h in os.environ.get("DJANGO_ALLOWED_HOSTS", "127.0.0.1,lo
 # The Flutter app signs in with Firebase; the API checks those ID tokens.
 FIREBASE_PROJECT_ID = os.environ.get("FIREBASE_PROJECT_ID", "grocermind-ai")
 
+# Claude API. Without a key the AI endpoints answer 503 and the app falls back
+# to its on-device logic. The key lives only in .env on the server.
+ANTHROPIC_API_KEY = os.environ.get("ANTHROPIC_API_KEY", "")
+CLAUDE_MODEL = os.environ.get("CLAUDE_MODEL", "claude-sonnet-5-5")
+
 INSTALLED_APPS = [
     "django.contrib.auth",
     "django.contrib.contenttypes",
@@ -28,6 +33,9 @@ INSTALLED_APPS = [
     "inventory",
     "notifications",
     "analytics",
+    "predictions",
+    "meals",
+    "ocr",
 ]
 
 MIDDLEWARE = [
@@ -71,6 +79,7 @@ REST_FRAMEWORK = {
         "rest_framework.parsers.JSONParser",
         "rest_framework.parsers.MultiPartParser",
     ],
+    "DEFAULT_THROTTLE_RATES": {"ai": os.environ.get("AI_RATE_LIMIT", "40/hour")},
     "EXCEPTION_HANDLER": "grocermind.errors.api_exception_handler",
 }
 
