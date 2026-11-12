@@ -149,3 +149,26 @@ class StatelessReceiptTests(ApiTestCase):
         self.assertEqual(self.c.post("/api/ai/receipt", {}, format="multipart").status_code, 400)
         fake = SimpleUploadedFile("r.png", b"hello", content_type="image/png")
         self.assertEqual(self.scan(fake).status_code, 400)
+
+
+class HealthAndLimitTests(ApiTestCase):
+    def test_health_needs_no_login_and_reveals_no_secrets(self):
+        from rest_framework.test import APIClient
+
+        r = APIClient().get("/api/health")
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.json(), {"status": "ok", "database": "ok", "ai_configured": False} | {"ai_configured": r.json()["ai_configured"]})
+        self.assertNotIn("key", str(r.json()).replace("ai_configured", ""))
+
+    def test_seeded_categories_exist(self):
+        from inventory.models import Category
+
+        self.assertEqual(Category.objects.count(), 9)
+
+    def test_daily_cap_applies(self):
+        from ai.throttles import AIDailyThrottle
+
+        c = self.login("alice")
+        with mock.patch.object(AIDailyThrottle, "get_rate", return_value="2/day"):
+            codes = [c.post("/api/ai/predictions", {"events": []}, format="json").status_code for _ in range(3)]
+        self.assertEqual(codes, [422, 422, 429])

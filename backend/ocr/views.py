@@ -4,7 +4,7 @@ from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from ai.throttles import AIRateThrottle
+from ai.throttles import AI_THROTTLES
 from families.access import group_for_member
 from inventory.models import Category
 
@@ -13,7 +13,7 @@ from .models import InvoiceScan
 
 
 class ScanView(APIView):
-    throttle_classes = [AIRateThrottle]
+    throttle_classes = AI_THROTTLES
 
     def post(self, request):
         try:
