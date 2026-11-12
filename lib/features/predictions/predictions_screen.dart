@@ -5,6 +5,7 @@ import '../../core/services/consumption_service.dart';
 import '../../core/services/household_service.dart';
 import '../../core/services/inventory_service.dart';
 import '../../core/services/notification_service.dart';
+import '../../core/services/remote_ai.dart';
 import '../../core/theme/app_theme.dart';
 import '../../models/app_notification.dart';
 import '../../models/grocery_item.dart';
@@ -20,23 +21,44 @@ class PredictionsScreen extends StatefulWidget {
 }
 
 class _PredictionsScreenState extends State<PredictionsScreen> {
+  /// On-phone model, used whenever the server cannot be reached.
   final PredictionEngine _engine = MovingAveragePredictionEngine();
+  final RemoteAi _remote = RemoteAi();
   PredictionResult? _result;
+  bool _busy = false;
 
   int _guests = 0;
 
-  void _generate({bool announce = false}) {
-    final usage = context.read<ConsumptionService>();
-    final inv = context.read<InventoryService>();
+  Future<void> _generate({bool announce = false}) async {
+    if (_busy) return;
+    final events = context.read<ConsumptionService>().events;
+    final items = context.read<InventoryService>().items;
     final notes = context.read<NotificationService>();
     final size = context.read<HouseholdService>().householdSize;
-    final result = _engine.predict(
-      events: usage.events,
-      inventory: inv.items,
-      guests: _guests,
-      householdSize: size,
-    );
-    setState(() => _result = result);
+    setState(() => _busy = true);
+
+    PredictionResult result;
+    try {
+      result = await _remote.predict(
+        events: events,
+        inventory: items,
+        guests: _guests,
+        householdSize: size,
+      );
+    } catch (_) {
+      // Server offline, not configured or rate limited: use the phone model.
+      result = _engine.predict(
+        events: events,
+        inventory: items,
+        guests: _guests,
+        householdSize: size,
+      );
+    }
+    if (!mounted) return;
+    setState(() {
+      _result = result;
+      _busy = false;
+    });
     if (announce && !result.insufficientData) {
       notes.notify(
         NotificationType.predictionReady,
@@ -183,9 +205,15 @@ class _PredictionsScreenState extends State<PredictionsScreen> {
         _guestCard(),
         const SizedBox(height: 16),
         FilledButton.icon(
-          onPressed: () => _generate(announce: true),
-          icon: const Icon(Icons.auto_graph),
-          label: const Text('Generate predictions'),
+          onPressed: _busy ? null : () => _generate(announce: true),
+          icon: _busy
+              ? const SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : const Icon(Icons.auto_graph),
+          label: Text(_busy ? 'Working it out...' : 'Generate predictions'),
         ),
         const SizedBox(height: 8),
         TextButton(
@@ -340,6 +368,11 @@ class _PredictionsScreenState extends State<PredictionsScreen> {
                       'Uses about ${formatQty(double.parse(p.weeklyForecast.toStringAsFixed(1)))} ${p.unit} a week  ·  you have ${formatQty(p.currentQuantity)}',
                       style: Theme.of(context).textTheme.bodyMedium,
                     ),
+                    if (p.explanation != null) ...[
+                      const SizedBox(height: 4),
+                      Text(p.explanation!,
+                          style: Theme.of(context).textTheme.bodyMedium),
+                    ],
                   ],
                 ),
               ),

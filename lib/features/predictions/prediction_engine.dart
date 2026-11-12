@@ -22,6 +22,9 @@ class Prediction {
   final int? daysLeft;
   final int eventCount;
 
+  /// One friendly sentence from the server (Claude). Null for the local model.
+  final String? explanation;
+
   const Prediction({
     required this.name,
     required this.category,
@@ -32,6 +35,7 @@ class Prediction {
     required this.confidence,
     required this.daysLeft,
     required this.eventCount,
+    this.explanation,
   });
 }
 
