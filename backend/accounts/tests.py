@@ -33,6 +33,9 @@ class FakeFirebase:
 
 class ApiTestCase(TestCase):
     def setUp(self):
+        from django.core.cache import cache
+
+        cache.clear()  # AI rate limits live in the cache
         self.fb = FakeFirebase().__enter__()
         self.addCleanup(self.fb.__exit__)
 
