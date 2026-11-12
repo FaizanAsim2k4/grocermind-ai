@@ -9,4 +9,5 @@ urlpatterns = [
     path("api/", include("predictions.urls")),
     path("api/", include("meals.urls")),
     path("api/", include("ocr.urls")),
+    path("api/", include("ai.urls")),
 ]

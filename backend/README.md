@@ -42,3 +42,15 @@ Needs `ANTHROPIC_API_KEY` in `.env` (server only, never in the app or git). With
 | GET `/api/ocr/history/{group_id}` | past scans |
 
 AI calls are limited per user (`AI_RATE_LIMIT`, default 40/hour).
+
+### Endpoints the mobile app uses (stateless)
+
+The app keeps live data in Firestore, so it sends a snapshot with each request and nothing is stored.
+
+| Endpoint | Body | Returns |
+|---|---|---|
+| POST `/api/ai/predictions` | `events`, `inventory`, `guests`, `household_size` | forecast + explanations (422 if not enough data) |
+| POST `/api/ai/meal-plan` | `inventory`, `start_date`, `household_size`, `guests`, `preferences` | 7-day plan (400 if no stock) |
+| POST `/api/ai/receipt` | multipart `image_file` | items to review (422 "OCR Failed") |
+
+Real phone on Wi-Fi: add the PC's address to `DJANGO_ALLOWED_HOSTS` in `.env` and run `python manage.py runserver 0.0.0.0:8000`.
