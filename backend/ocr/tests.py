@@ -45,7 +45,7 @@ class ScanTests(ApiTestCase):
         self.alice = self.login("alice")
         self.gid = self.alice.post("/api/groups/create", {"group_name": "Home"}, format="json").json()["group_id"]
         for n in ("Dairy", "Produce", "Other"):
-            Category.objects.create(category_name=n)
+            Category.objects.get_or_create(category_name=n)
 
     def scan(self, client=None, image=None, **extra):
         return (client or self.alice).post(

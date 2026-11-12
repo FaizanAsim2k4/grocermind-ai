@@ -8,7 +8,7 @@ class InventoryTests(ApiTestCase):
         super().setUp()
         self.alice = self.login("alice")
         self.gid = self.alice.post("/api/groups/create", {"group_name": "Home"}, format="json").json()["group_id"]
-        self.dairy = Category.objects.create(category_name="Dairy")
+        self.dairy = Category.objects.get_or_create(category_name="Dairy")[0]
 
     def add(self, c=None, **kw):
         body = {"group_id": self.gid, "item_name": "Milk", "quantity": "3", "unit": "L",
@@ -83,8 +83,8 @@ class InventoryTests(ApiTestCase):
 
     def test_categories(self):
         self.assertEqual(self.client.get("/api/categories").status_code, 200)
-        r = self.alice.post("/api/categories/add", {"category_name": "Pantry"}, format="json")
+        r = self.alice.post("/api/categories/add", {"category_name": "Spices"}, format="json")
         self.assertEqual(r.status_code, 201)
-        r = self.alice.post("/api/categories/add", {"category_name": "Pantry"}, format="json")
+        r = self.alice.post("/api/categories/add", {"category_name": "Spices"}, format="json")
         self.assertEqual(r.status_code, 400)
         self.assertEqual(r.json()["error"], "Already exists")
