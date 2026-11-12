@@ -6,7 +6,9 @@ import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/services/inventory_service.dart';
+import '../../core/services/api_client.dart';
 import '../../core/services/ocr_engine.dart';
+import '../../core/services/remote_ai.dart';
 import '../../core/services/scan_history_service.dart';
 import '../../core/theme/app_theme.dart';
 import '../../models/grocery_item.dart';
@@ -24,7 +26,9 @@ class ScanScreen extends StatefulWidget {
 }
 
 class _ScanScreenState extends State<ScanScreen> {
+  /// On-phone OCR, used whenever the server cannot be reached.
   final OcrEngine _engine = MlKitOcrEngine();
+  final RemoteAi _remote = RemoteAi();
   final ImagePicker _picker = ImagePicker();
   final TextEditingController _typed = TextEditingController();
 
@@ -56,6 +60,26 @@ class _ScanScreenState extends State<ScanScreen> {
         _imagePath = file.path;
         _phase = _Phase.processing;
       });
+      try {
+        final items = await _remote.readReceipt(file.path);
+        if (!mounted) return;
+        _handleItems(items, 'Read by Claude');
+        return;
+      } on BackendRejected catch (e) {
+        if (!mounted) return;
+        context.read<ScanHistoryService>().add(ScanRecord(
+              itemsExtracted: 0,
+              success: false,
+              time: DateTime.now(),
+            ));
+        // TC-13: blurry or non-receipt images show a clear error.
+        _fail(e.status == 422
+            ? e.message
+            : 'Could not read the image. Please try again.');
+        return;
+      } catch (_) {
+        // Server offline, not configured or rate limited: read it on the phone.
+      }
       final text = await _engine.recognize(file.path);
       if (!mounted) return;
       _handleText(text);
@@ -64,8 +88,10 @@ class _ScanScreenState extends State<ScanScreen> {
     }
   }
 
-  void _handleText(String text) {
-    final items = ReceiptParser.parse(text);
+  void _handleText(String text) =>
+      _handleItems(ReceiptParser.parse(text), text);
+
+  void _handleItems(List<ScannedItem> items, String text) {
     context.read<ScanHistoryService>().add(ScanRecord(
           itemsExtracted: items.length,
           success: items.isNotEmpty,
