@@ -7,7 +7,7 @@ Repo: https://github.com/FaizanAsim2k4/grocermind-ai   (Windows 11, VS Code, Pow
 
 ## Architecture (decisions already made - do not redesign)
 - Live app data (inventory, usage history, households, notifications) lives in **Firestore**
-  (`users/{uid}` and `groups/{gid}`; security rules in `firestore.rules`, published in the Firebase console).
+  (`users/{uid}` and `groups/{gid}`; security rules are published in the Firebase console and are not stored in this repo).
 - The Django backend keeps its own PostgreSQL tables for the REST API (groups, inventory, analytics...)
   but the app does NOT sync into them.
 - The app calls three **stateless** endpoints and sends a snapshot of its own data each time; the server stores nothing:
@@ -24,9 +24,9 @@ Repo: https://github.com/FaizanAsim2k4/grocermind-ai   (Windows 11, VS Code, Pow
 ## Layout
 - `lib/` Flutter app: `core/services/` (api_client.dart, remote_ai.dart, inventory/household/notification services),
   `features/<name>/` (auth, home, inventory, ocr, predictions, meals, analytics, household, notifications, voice, profile),
-  `models/`. Tests in `test/` (~105).
+  `models/`. Tests in `test/`.
 - `backend/` Django project `grocermind`, apps: accounts, families, inventory, notifications, analytics,
-  predictions, meals, ocr, ai. 94 tests. `Dockerfile`, `railway.json`, `.env.example`.
+  predictions, meals, ocr, ai. Tests in each app's `tests.py`. `Dockerfile`, `railway.json`, `.env.example`.
 - Server address in the app: `--dart-define=API_URL=...` (default `http://10.0.2.2:8000` = emulator -> PC).
 
 ## Commands (PowerShell 5.1: no `&&`, use `;` or separate lines)
@@ -41,7 +41,7 @@ Health:   `GET <server>/api/health` -> `{"status":"ok","database":"ok","ai_confi
 2. **Git**: never push to `main` or `dev` directly. One feature branch per task (`feature/<name>`), PR **base = `dev`**
    (GitHub defaults to `main` - always check). Show the user the exact commands/PR text. Do not change global git config.
    Commit identity: follow what the user says in the session. Earlier backend commits used a one-off
-   `git -c user.name="Abubakar Saeed" -c user.email="abubakarsaeed.0137@gmail.com" commit ...` with the supervisor's approval;
+   `git -c user.name="<name>" -c user.email="<email>" commit ...` (teammate's identity) with the supervisor's approval;
    ask the user which identity to use before the first commit of the session. The approver of a PR must be the account that did not open it.
 3. **Tests**: run `flutter analyze` + `flutter test` (app) and `python manage.py test` (backend) before every commit.
    Do not delete or weaken tests to make them pass. Add tests for new behaviour.
