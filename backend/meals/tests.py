@@ -57,7 +57,7 @@ class MealTests(ApiTestCase):
         GroceryItem.objects.create(group=self.group, item_name="Milk", quantity=0, unit="L")
         self.assertEqual(self.gen().status_code, 400)
 
-    @override_settings(ANTHROPIC_API_KEY="")
+    @override_settings(ANTHROPIC_API_KEY="", GROQ_API_KEY="", GEMINI_API_KEY="")
     def test_no_key_is_503(self):
         self.stock()
         self.assertEqual(self.gen().status_code, 503)

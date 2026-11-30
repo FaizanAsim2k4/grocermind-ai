@@ -1,6 +1,8 @@
 FROM python:3.12-slim
 
 ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
+# Debug off in the container. Set DJANGO_SECRET_KEY on the host or the server refuses to start.
+ENV DJANGO_DEBUG=0
 WORKDIR /app
 
 COPY requirements.txt .

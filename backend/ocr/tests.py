@@ -80,7 +80,7 @@ class ScanTests(ApiTestCase):
         r = self.alice.post("/api/ocr/scan", {"group_id": self.gid}, format="multipart")
         self.assertEqual(r.status_code, 400)
 
-    @override_settings(ANTHROPIC_API_KEY="")
+    @override_settings(ANTHROPIC_API_KEY="", GROQ_API_KEY="", GEMINI_API_KEY="")
     def test_no_key_is_503(self):
         self.assertEqual(self.scan().status_code, 503)
 

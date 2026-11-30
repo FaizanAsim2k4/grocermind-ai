@@ -74,7 +74,7 @@ class EngineTests(SimpleTestCase):
         self.assertEqual(engine._round_up("kg", -1), 0.0)
 
 
-@override_settings(ANTHROPIC_API_KEY="")
+@override_settings(ANTHROPIC_API_KEY="", GROQ_API_KEY="", GEMINI_API_KEY="")
 class PredictionApiTests(ApiTestCase):
     def setUp(self):
         super().setUp()

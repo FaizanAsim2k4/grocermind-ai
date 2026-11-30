@@ -1,4 +1,5 @@
 import os
+import sys
 from pathlib import Path
 
 try:
@@ -14,8 +15,9 @@ from django.core.exceptions import ImproperlyConfigured
 
 DEBUG = os.environ.get("DJANGO_DEBUG", "1") == "1"
 SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", "dev-only-insecure-key")
-if not DEBUG and SECRET_KEY in ("", "dev-only-insecure-key", "change-me"):
-    raise ImproperlyConfigured("Set DJANGO_SECRET_KEY when DJANGO_DEBUG is off.")
+if not DEBUG and (SECRET_KEY in ("", "dev-only-insecure-key", "change-me") or len(SECRET_KEY) < 32):
+    # Length rule also rejects the short placeholder from .env.example.
+    raise ImproperlyConfigured("Set DJANGO_SECRET_KEY (at least 32 characters) when DJANGO_DEBUG is off.")
 
 ALLOWED_HOSTS = [h.strip() for h in os.environ.get("DJANGO_ALLOWED_HOSTS", "127.0.0.1,localhost,10.0.2.2").split(",") if h.strip()]
 # Railway tells the app its public address.
@@ -32,6 +34,21 @@ FIREBASE_PROJECT_ID = os.environ.get("FIREBASE_PROJECT_ID", "grocermind-ai")
 # to its on-device logic. The key lives only in .env on the server.
 ANTHROPIC_API_KEY = os.environ.get("ANTHROPIC_API_KEY", "")
 CLAUDE_MODEL = os.environ.get("CLAUDE_MODEL", "claude-sonnet-5-5")
+
+# Free alternatives (open models). AI_PROVIDER: auto (Claude if its key is set,
+# else the free ones), claude, or free.
+AI_PROVIDER = os.environ.get("AI_PROVIDER", "auto")
+GROQ_API_KEY = os.environ.get("GROQ_API_KEY", "")
+GROQ_MODEL = os.environ.get("GROQ_MODEL", "llama-3.3-70b-versatile")
+GROQ_VISION_MODEL = os.environ.get("GROQ_VISION_MODEL", "meta-llama/llama-4-scout-17b-16e-instruct")
+GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "")
+GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-3.8-flash")
+
+if "test" in sys.argv or (DEBUG and os.environ.get("DJANGO_TESTING") == "1"):
+    # Tests must never use real keys or call a real AI service. Set DJANGO_TESTING=1
+    # when running tests with a runner other than `manage.py test`. It is ignored
+    # when DJANGO_DEBUG is off, so it can never switch the AI off on a host.
+    ANTHROPIC_API_KEY = GROQ_API_KEY = GEMINI_API_KEY = ""
 
 INSTALLED_APPS = [
     "django.contrib.auth",
