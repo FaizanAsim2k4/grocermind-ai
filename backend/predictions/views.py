@@ -9,7 +9,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from ai import service
-from ai.throttles import AIRateThrottle
+from ai.throttles import AI_THROTTLES
 from families.access import group_for_member
 from inventory.models import ConsumptionLog
 from notifications.services import notify_group
@@ -94,7 +94,7 @@ def _explain(forecasts):
 
 
 class GeneratePredictionsView(APIView):
-    throttle_classes = [AIRateThrottle]
+    throttle_classes = AI_THROTTLES
 
     def post(self, request, group_id):
         group = group_for_member(request.user, group_id)

@@ -1,4 +1,5 @@
 import os
+import sys
 from pathlib import Path
 
 try:
@@ -10,9 +11,21 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 if load_dotenv:
     load_dotenv(BASE_DIR / ".env")
 
-SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", "dev-only-insecure-key")
+from django.core.exceptions import ImproperlyConfigured
+
 DEBUG = os.environ.get("DJANGO_DEBUG", "1") == "1"
-ALLOWED_HOSTS = [h for h in os.environ.get("DJANGO_ALLOWED_HOSTS", "127.0.0.1,localhost,10.0.2.2").split(",") if h]
+SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", "dev-only-insecure-key")
+if not DEBUG and (SECRET_KEY in ("", "dev-only-insecure-key", "change-me") or len(SECRET_KEY) < 32):
+    # Length rule also rejects the short placeholder from .env.example.
+    raise ImproperlyConfigured("Set DJANGO_SECRET_KEY (at least 32 characters) when DJANGO_DEBUG is off.")
+
+ALLOWED_HOSTS = [h.strip() for h in os.environ.get("DJANGO_ALLOWED_HOSTS", "127.0.0.1,localhost,10.0.2.2").split(",") if h.strip()]
+# Railway tells the app its public address.
+if os.environ.get("RAILWAY_PUBLIC_DOMAIN"):
+    ALLOWED_HOSTS.append(os.environ["RAILWAY_PUBLIC_DOMAIN"])
+
+# Behind the host's HTTPS proxy the real scheme arrives in this header.
+SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 
 # The Flutter app signs in with Firebase; the API checks those ID tokens.
 FIREBASE_PROJECT_ID = os.environ.get("FIREBASE_PROJECT_ID", "grocermind-ai")
@@ -21,6 +34,21 @@ FIREBASE_PROJECT_ID = os.environ.get("FIREBASE_PROJECT_ID", "grocermind-ai")
 # to its on-device logic. The key lives only in .env on the server.
 ANTHROPIC_API_KEY = os.environ.get("ANTHROPIC_API_KEY", "")
 CLAUDE_MODEL = os.environ.get("CLAUDE_MODEL", "claude-sonnet-5-5")
+
+# Free alternatives (open models). AI_PROVIDER: auto (Claude if its key is set,
+# else the free ones), claude, or free.
+AI_PROVIDER = os.environ.get("AI_PROVIDER", "auto")
+GROQ_API_KEY = os.environ.get("GROQ_API_KEY", "")
+GROQ_MODEL = os.environ.get("GROQ_MODEL", "llama-3.3-70b-versatile")
+GROQ_VISION_MODEL = os.environ.get("GROQ_VISION_MODEL", "meta-llama/llama-4-scout-17b-16e-instruct")
+GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "")
+GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-3.8-flash")
+
+if "test" in sys.argv or (DEBUG and os.environ.get("DJANGO_TESTING") == "1"):
+    # Tests must never use real keys or call a real AI service. Set DJANGO_TESTING=1
+    # when running tests with a runner other than `manage.py test`. It is ignored
+    # when DJANGO_DEBUG is off, so it can never switch the AI off on a host.
+    ANTHROPIC_API_KEY = GROQ_API_KEY = GEMINI_API_KEY = ""
 
 INSTALLED_APPS = [
     "django.contrib.auth",
@@ -52,7 +80,11 @@ TEMPLATES = []
 
 AUTH_USER_MODEL = "accounts.User"
 
-if os.environ.get("POSTGRES_DB"):
+if os.environ.get("DATABASE_URL"):  # hosted database (Railway, Render, ...)
+    import dj_database_url
+
+    DATABASES = {"default": dj_database_url.parse(os.environ["DATABASE_URL"], conn_max_age=60)}
+elif os.environ.get("POSTGRES_DB"):
     DATABASES = {
         "default": {
             "ENGINE": "django.db.backends.postgresql",
@@ -79,7 +111,10 @@ REST_FRAMEWORK = {
         "rest_framework.parsers.JSONParser",
         "rest_framework.parsers.MultiPartParser",
     ],
-    "DEFAULT_THROTTLE_RATES": {"ai": os.environ.get("AI_RATE_LIMIT", "40/hour")},
+    "DEFAULT_THROTTLE_RATES": {
+        "ai": os.environ.get("AI_RATE_LIMIT", "40/hour"),
+        "ai_day": os.environ.get("AI_DAILY_LIMIT", "150/day"),
+    },
     "EXCEPTION_HANDLER": "grocermind.errors.api_exception_handler",
 }
 
@@ -87,3 +122,12 @@ DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 LANGUAGE_CODE = "en-us"
 TIME_ZONE = "UTC"
 USE_TZ = True
+
+# Errors and Claude failures go to the console, where the host collects them.
+LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "formatters": {"plain": {"format": "%(asctime)s %(levelname)s %(name)s: %(message)s"}},
+    "handlers": {"console": {"class": "logging.StreamHandler", "formatter": "plain"}},
+    "root": {"handlers": ["console"], "level": os.environ.get("LOG_LEVEL", "INFO")},
+}

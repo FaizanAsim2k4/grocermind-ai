@@ -5,7 +5,7 @@ from rest_framework.exceptions import NotFound, ValidationError
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from ai.throttles import AIRateThrottle
+from ai.throttles import AI_THROTTLES
 from families.access import group_for_member
 
 from . import planner
@@ -22,7 +22,7 @@ def _payload(plan):
 
 
 class MealGenerateView(APIView):
-    throttle_classes = [AIRateThrottle]
+    throttle_classes = AI_THROTTLES
 
     def post(self, request):
         try:

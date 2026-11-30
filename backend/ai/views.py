@@ -17,7 +17,7 @@ from ocr import receipt
 from predictions import engine
 from predictions.views import _explain, _template
 
-from .throttles import AIRateThrottle
+from .throttles import AI_THROTTLES
 
 MAX_EVENTS = 5000
 MAX_ITEMS = 500
@@ -73,7 +73,7 @@ def _inventory(data):
 class ForecastView(APIView):
     """POST /api/ai/predictions - weekly forecast from the app's own history."""
 
-    throttle_classes = [AIRateThrottle]
+    throttle_classes = AI_THROTTLES
 
     def post(self, request):
         data = request.data
@@ -120,7 +120,7 @@ class ForecastView(APIView):
 class MealPlanView(APIView):
     """POST /api/ai/meal-plan - 7-day plan from the app's own pantry."""
 
-    throttle_classes = [AIRateThrottle]
+    throttle_classes = AI_THROTTLES
 
     def post(self, request):
         data = request.data
@@ -158,7 +158,7 @@ class MealPlanView(APIView):
 class ReceiptView(APIView):
     """POST /api/ai/receipt - multipart image_file; returns items to review."""
 
-    throttle_classes = [AIRateThrottle]
+    throttle_classes = AI_THROTTLES
 
     def post(self, request):
         upload = request.FILES.get("image_file")

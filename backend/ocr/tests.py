@@ -45,7 +45,7 @@ class ScanTests(ApiTestCase):
         self.alice = self.login("alice")
         self.gid = self.alice.post("/api/groups/create", {"group_name": "Home"}, format="json").json()["group_id"]
         for n in ("Dairy", "Produce", "Other"):
-            Category.objects.create(category_name=n)
+            Category.objects.get_or_create(category_name=n)
 
     def scan(self, client=None, image=None, **extra):
         return (client or self.alice).post(
@@ -80,7 +80,7 @@ class ScanTests(ApiTestCase):
         r = self.alice.post("/api/ocr/scan", {"group_id": self.gid}, format="multipart")
         self.assertEqual(r.status_code, 400)
 
-    @override_settings(ANTHROPIC_API_KEY="")
+    @override_settings(ANTHROPIC_API_KEY="", GROQ_API_KEY="", GEMINI_API_KEY="")
     def test_no_key_is_503(self):
         self.assertEqual(self.scan().status_code, 503)
 

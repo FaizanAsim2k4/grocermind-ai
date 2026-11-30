@@ -1,0 +1,40 @@
+{
+  "permissions": {
+    "deny": [
+      "Read(./.env)",
+      "Read(**/.env)",
+      "Read(**/.env.*)",
+      "Read(**/*.jks)",
+      "Read(**/*.keystore)",
+      "Read(**/key.properties)",
+      "Read(**/google-services.json)",
+      "Bash(cat *.env*)",
+      "Bash(type *.env*)",
+      "Bash(Get-Content *.env*)",
+      "Bash(git push --force *)",
+      "Bash(git push -f *)",
+      "Bash(git push * main)",
+      "Bash(git push * dev)",
+      "Bash(git push origin main*)",
+      "Bash(git push origin dev*)",
+      "Bash(git reset --hard *)",
+      "Bash(git clean *)",
+      "Bash(rm -rf *)",
+      "Bash(Remove-Item * -Recurse *)"
+    ],
+    "ask": [
+      "Bash(git push *)",
+      "Bash(git push * --delete *)",
+      "Bash(git commit *)",
+      "Bash(git merge *)",
+      "Bash(git branch -D *)",
+      "Bash(git branch -d *)",
+      "Bash(flutter build *)",
+      "Bash(railway *)",
+      "Bash(docker push *)",
+      "Bash(gh pr *)",
+      "Bash(gh release *)",
+      "Bash(gh api *)"
+    ]
+  }
+}
