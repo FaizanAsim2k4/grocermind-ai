@@ -54,3 +54,16 @@ The app keeps live data in Firestore, so it sends a snapshot with each request a
 | POST `/api/ai/receipt` | multipart `image_file` | items to review (422 "OCR Failed") |
 
 Real phone on Wi-Fi: add the PC's address to `DJANGO_ALLOWED_HOSTS` in `.env` and run `python manage.py runserver 0.0.0.0:8000`.
+
+## Free AI providers (optional)
+Set `GROQ_API_KEY` and/or `GEMINI_API_KEY` in `.env`. With `AI_PROVIDER=auto` (default) Claude is used when
+`ANTHROPIC_API_KEY` is set, otherwise Groq answers text (meal plan, prediction explanation) and Gemini reads receipt photos.
+`AI_PROVIDER=free` forces the free ones, `AI_PROVIDER=claude` forces Claude (503 if its key is missing). An unknown value logs a
+warning and means `auto`. `/api/health` shows which provider is active (`ai_text_provider`, `ai_vision_provider`), never a key.
+
+**Privacy:** with the free providers, household snapshots and receipt photos are sent to Groq and Google (Gemini). Free tiers
+may keep or use inputs to improve their models. Claude is the default for that reason; mention this in the project report.
+
+## Production
+The Docker image sets `DJANGO_DEBUG=0`. On the host set `DJANGO_SECRET_KEY` (the server refuses to start without it),
+`DJANGO_ALLOWED_HOSTS` if needed, and the AI key(s). Keys go only in the host's variables, never in git.

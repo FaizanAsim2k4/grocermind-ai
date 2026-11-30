@@ -18,8 +18,10 @@ Repo: https://github.com/FaizanAsim2k4/grocermind-ai   (Windows 11, VS Code, Pow
 - Voice commands stay on the phone (rule-based parser). Not sent to Claude.
 - Auth: Firebase email/password. The app sends the Firebase ID token as `Authorization: Bearer ...`;
   Django verifies it (`FIREBASE_PROJECT_ID=grocermind-ai`).
-- Claude is only called from the server (`backend/ai/service.py`, forced tool use = structured JSON,
-  model from `CLAUDE_MODEL`, default `claude-sonnet-5-5`). The API key exists ONLY in server environment variables.
+- AI is only called from the server (`backend/ai/service.py`). **Claude is the default** (forced tool use = structured JSON,
+  model from `CLAUDE_MODEL`, default `claude-sonnet-5-5`). Groq (text) and Gemini (receipt photos) are an optional free
+  fallback chosen by `AI_PROVIDER` (`auto` = Claude if its key is set, `claude`, `free`). Free mode sends household data to
+  third parties: say so in the report. API keys exist ONLY in server environment variables.
 
 ## Layout
 - `lib/` Flutter app: `core/services/` (api_client.dart, remote_ai.dart, inventory/household/notification services),
@@ -33,7 +35,8 @@ Repo: https://github.com/FaizanAsim2k4/grocermind-ai   (Windows 11, VS Code, Pow
 App:      `flutter pub get` / `flutter analyze` / `flutter test` / `flutter run`
 Backend:  `cd backend; .venv\Scripts\Activate.ps1; python manage.py test; python manage.py runserver`
 Release:  `flutter build apk --release --dart-define=API_URL=https://<railway-domain>`
-Health:   `GET <server>/api/health` -> `{"status":"ok","database":"ok","ai_configured":true}`
+Health:   `GET <server>/api/health` -> `{"status":"ok","database":"ok","ai_configured":true,"ai_text_provider":"claude","ai_vision_provider":"claude"}`
+          (provider fields are `claude`, `groq`, `gemini` or null; never a key)
 
 ## Rules (important)
 1. **Secrets**: never print, log, commit or ask for API keys, DB passwords, secret keys, keystores or `.env`.

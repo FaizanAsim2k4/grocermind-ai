@@ -1,4 +1,4 @@
-from django.conf import settings
+from ai import service
 from django.db import connection
 from rest_framework.decorators import api_view, authentication_classes, permission_classes, throttle_classes
 from rest_framework.permissions import AllowAny
@@ -20,6 +20,8 @@ def health(request):
     body = {
         "status": "ok" if database == "ok" else "degraded",
         "database": database,
-        "ai_configured": bool(settings.ANTHROPIC_API_KEY),
+        "ai_configured": service.is_configured(),
+        "ai_text_provider": service.pick_provider(),
+        "ai_vision_provider": service.pick_provider(image=True),
     }
     return Response(body, status=200 if database == "ok" else 503)

@@ -1,4 +1,5 @@
 import os
+import sys
 from pathlib import Path
 
 try:
@@ -32,6 +33,19 @@ FIREBASE_PROJECT_ID = os.environ.get("FIREBASE_PROJECT_ID", "grocermind-ai")
 # to its on-device logic. The key lives only in .env on the server.
 ANTHROPIC_API_KEY = os.environ.get("ANTHROPIC_API_KEY", "")
 CLAUDE_MODEL = os.environ.get("CLAUDE_MODEL", "claude-sonnet-5-5")
+
+# Free alternatives (open models). AI_PROVIDER: auto (Claude if its key is set,
+# else the free ones), claude, or free.
+AI_PROVIDER = os.environ.get("AI_PROVIDER", "auto")
+GROQ_API_KEY = os.environ.get("GROQ_API_KEY", "")
+GROQ_MODEL = os.environ.get("GROQ_MODEL", "llama-3.3-70b-versatile")
+GROQ_VISION_MODEL = os.environ.get("GROQ_VISION_MODEL", "meta-llama/llama-4-scout-17b-16e-instruct")
+GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "")
+GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-3.8-flash")
+
+if "test" in sys.argv:
+    # Tests must never use real keys or call a real AI service.
+    ANTHROPIC_API_KEY = GROQ_API_KEY = GEMINI_API_KEY = ""
 
 INSTALLED_APPS = [
     "django.contrib.auth",

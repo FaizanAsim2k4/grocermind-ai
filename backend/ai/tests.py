@@ -5,7 +5,7 @@ from ai import service
 
 
 class ServiceTests(SimpleTestCase):
-    @override_settings(ANTHROPIC_API_KEY="")
+    @override_settings(ANTHROPIC_API_KEY="", GROQ_API_KEY="", GEMINI_API_KEY="")
     def test_no_key_raises_503_without_calling_anything(self):
         with self.assertRaises(APIException) as cm:
             service.call_tool(system="s", content="c", tool_name="t", description="d", schema={})
@@ -41,7 +41,7 @@ PLAN = {"days": [{s: {"name": f"{s}{i}", "ingredients": [{"name": "Eggs", "in_pa
                   for s in ("breakfast", "lunch", "dinner")} for i in range(7)]}
 
 
-@override_settings(ANTHROPIC_API_KEY="")
+@override_settings(ANTHROPIC_API_KEY="", GROQ_API_KEY="", GEMINI_API_KEY="")
 class StatelessForecastTests(ApiTestCase):
     def setUp(self):
         super().setUp()
@@ -119,7 +119,7 @@ class StatelessMealTests(ApiTestCase):
                 self.assertEqual(r.json()["error"], "Insufficient inventory for meal planning")
         call.assert_not_called()
 
-    @override_settings(ANTHROPIC_API_KEY="")
+    @override_settings(ANTHROPIC_API_KEY="", GROQ_API_KEY="", GEMINI_API_KEY="")
     def test_no_key_is_503(self):
         self.assertEqual(self.post({"inventory": [{"name": "Eggs", "quantity": 1, "unit": "pcs"}]}).status_code, 503)
 
@@ -157,8 +157,31 @@ class HealthAndLimitTests(ApiTestCase):
 
         r = APIClient().get("/api/health")
         self.assertEqual(r.status_code, 200)
-        self.assertEqual(r.json(), {"status": "ok", "database": "ok", "ai_configured": False} | {"ai_configured": r.json()["ai_configured"]})
+        body = r.json()
+        self.assertEqual((body["status"], body["database"]), ("ok", "ok"))
+        self.assertIn("ai_configured", body)
         self.assertNotIn("key", str(r.json()).replace("ai_configured", ""))
+
+    @override_settings(ANTHROPIC_API_KEY="", GROQ_API_KEY="gsk_secret_value", GEMINI_API_KEY="AIza_secret_value", AI_PROVIDER="auto")
+    def test_health_names_the_active_providers_but_never_a_key(self):
+        from rest_framework.test import APIClient
+
+        r = APIClient().get("/api/health")
+        body = r.json()
+        self.assertTrue(body["ai_configured"])
+        self.assertEqual((body["ai_text_provider"], body["ai_vision_provider"]), ("groq", "gemini"))
+        raw = r.content.decode()
+        self.assertNotIn("gsk_secret_value", raw)
+        self.assertNotIn("AIza_secret_value", raw)
+
+    @override_settings(ANTHROPIC_API_KEY="", GROQ_API_KEY="", GEMINI_API_KEY="")
+    def test_health_without_any_key(self):
+        from rest_framework.test import APIClient
+
+        body = APIClient().get("/api/health").json()
+        self.assertFalse(body["ai_configured"])
+        self.assertIsNone(body["ai_text_provider"])
+        self.assertIsNone(body["ai_vision_provider"])
 
     def test_seeded_categories_exist(self):
         from inventory.models import Category
