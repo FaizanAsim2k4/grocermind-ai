@@ -116,12 +116,41 @@ class FreeModelTests(SimpleTestCase):
                 call()
 
     def test_http_errors_become_502_without_leaking_the_key(self):
+        # The provider quotes the key it rejected: neither the answer nor the log may show it.
+        quoting = {"error": {"message": "Invalid API key gsk_secret"}}
         for status in (401, 404, 429, 500):
-            with mock.patch("ai.service.requests.post", return_value=Reply({}, status, "quota")):
-                with self.assertRaises(service.AIError) as cm:
-                    call()
+            with mock.patch("ai.service.requests.post", return_value=Reply(quoting, status, "quota")):
+                with self.assertLogs("ai.service", level="ERROR") as logs:
+                    with self.assertRaises(service.AIError) as cm:
+                        call()
                 self.assertEqual(cm.exception.status_code, 502)
                 self.assertNotIn("gsk_secret", str(cm.exception.detail))
+                text = "\n".join(logs.output)
+                self.assertIn(str(status), text)
+                self.assertNotIn("gsk_secret", text)
+                self.assertIn("[key]", text)
+
+    def test_error_body_that_is_not_an_object_still_gives_502(self):
+        # Gemini sometimes answers errors as a JSON list.
+        reply = Reply([{"error": {"message": "x"}}], 400, "[...]")
+        with mock.patch("ai.service.requests.post", return_value=reply):
+            with self.assertLogs("ai.service", level="ERROR") as logs:
+                with self.assertRaises(service.AIError):
+                    call(IMAGE)
+        self.assertIn("no error message", "\n".join(logs.output))
+
+    def test_gemini_blocked_prompt_logs_the_reason_not_the_content(self):
+        data = {"promptFeedback": {"blockReason": "SAFETY"}}
+        with mock.patch("ai.service.requests.post", return_value=Reply(data)):
+            with self.assertLogs("ai.service", level="WARNING") as logs:
+                with self.assertRaises(service.AIError):
+                    call(IMAGE)
+        self.assertIn("SAFETY", "\n".join(logs.output))
+
+    def test_gemini_answer_that_is_not_an_object_is_502(self):
+        with mock.patch("ai.service.requests.post", return_value=Reply([1, 2])):
+            with self.assertRaises(service.AIError):
+                call(IMAGE)
 
     def test_network_failure_becomes_502(self):
         import requests
@@ -205,13 +234,19 @@ class ClaudePathTests(SimpleTestCase):
         post.assert_not_called()
 
     @override_settings(**{**KEYS_OFF, "ANTHROPIC_API_KEY": "a"})
-    def test_claude_failure_becomes_502(self):
+    def test_claude_failure_becomes_502_and_logs_no_message(self):
         client = mock.MagicMock()
-        client.messages.create.side_effect = RuntimeError("boom")
+        client.messages.create.side_effect = RuntimeError("QUOTED PROMPT TEXT")
+        # `_claude` imports anthropic inside the function, so patching the attribute works.
+        # If that import moves to module level, patch `ai.service.anthropic` instead.
         with mock.patch("anthropic.Anthropic", return_value=client):
-            with self.assertRaises(service.AIError) as cm:
-                call()
+            with self.assertLogs("ai.service", level="ERROR") as logs:
+                with self.assertRaises(service.AIError) as cm:
+                    call()
         self.assertEqual(cm.exception.status_code, 502)
+        text = "\n".join(logs.output)
+        self.assertIn("RuntimeError", text)
+        self.assertNotIn("QUOTED PROMPT TEXT", text)
 
     @override_settings(**{**KEYS_OFF, "ANTHROPIC_API_KEY": "a"})
     def test_answer_without_the_tool_block_is_502(self):

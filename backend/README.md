@@ -65,5 +65,7 @@ warning and means `auto`. `/api/health` shows which provider is active (`ai_text
 may keep or use inputs to improve their models. Claude is the default for that reason; mention this in the project report.
 
 ## Production
-The Docker image sets `DJANGO_DEBUG=0`. On the host set `DJANGO_SECRET_KEY` (the server refuses to start without it),
+The Docker image sets `DJANGO_DEBUG=0`. On the host set `DJANGO_SECRET_KEY` (at least 32 random characters, for example from
+`python -c "import secrets; print(secrets.token_urlsafe(50))"`; the server refuses to start without it),
 `DJANGO_ALLOWED_HOSTS` if needed, and the AI key(s). Keys go only in the host's variables, never in git.
+`DJANGO_TESTING=1` only matters for local test runners other than `manage.py test` and is ignored when `DJANGO_DEBUG` is off.

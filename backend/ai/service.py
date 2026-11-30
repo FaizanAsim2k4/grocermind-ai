@@ -112,7 +112,8 @@ def _claude(system, content, tool_name, description, schema, max_tokens, timeout
             messages=[{"role": "user", "content": content}],
         )
     except Exception as exc:  # network, quota, bad key...
-        logger.exception("Claude API call failed")
+        # Class and status only: the SDK message can quote parts of the request.
+        logger.error("Claude API call failed: %s (status %s)", type(exc).__name__, getattr(exc, "status_code", "n/a"))
         raise AIError() from exc
     for block in resp.content:
         if getattr(block, "type", "") == "tool_use" and block.name == tool_name:
@@ -158,7 +159,16 @@ def _error_summary(resp):
         detail = err.get("message") or err.get("status") or err.get("code")
     else:
         detail = err if isinstance(err, str) else None
-    return str(detail)[:200] if detail else "no error message"
+    if not detail:
+        return "no error message"
+    text = str(detail)
+    for name in ("ANTHROPIC_API_KEY", "GROQ_API_KEY", "GEMINI_API_KEY"):
+        key = getattr(settings, name, "")
+        # A provider may quote the key it rejected. Only configured keys of 8+ characters
+        # are redacted (shorter ones would mangle ordinary words); the 200-character cap is the backstop.
+        if len(key) >= 8:
+            text = text.replace(key, "[key]")
+    return text[:200]
 
 
 def _post(who, url, headers, body, timeout):
@@ -231,6 +241,13 @@ def _gemini(system, content, description, schema, max_tokens, timeout):
     headers = {"x-goog-api-key": settings.GEMINI_API_KEY, "Content-Type": "application/json"}
     url = GEMINI_URL.format(model=settings.GEMINI_MODEL)
     data = _post("Gemini", url, headers, body, timeout)
+    if not isinstance(data, dict):
+        raise AIError("AI returned no structured answer")
+    if not data.get("candidates"):  # e.g. the prompt was blocked
+        feedback = data.get("promptFeedback")
+        reason = feedback.get("blockReason", "none") if isinstance(feedback, dict) else "none"
+        logger.warning("Gemini returned no answer (block reason: %s)", reason)
+        raise AIError("AI returned no structured answer")
     try:
         candidate = data["candidates"][0]
         text = "".join(p.get("text", "") for p in candidate["content"]["parts"])

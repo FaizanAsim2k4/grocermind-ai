@@ -152,6 +152,7 @@ class StatelessReceiptTests(ApiTestCase):
 
 
 class HealthAndLimitTests(ApiTestCase):
+    @override_settings(ANTHROPIC_API_KEY="", GROQ_API_KEY="", GEMINI_API_KEY="")
     def test_health_needs_no_login_and_reveals_no_secrets(self):
         from rest_framework.test import APIClient
 
@@ -159,7 +160,7 @@ class HealthAndLimitTests(ApiTestCase):
         self.assertEqual(r.status_code, 200)
         body = r.json()
         self.assertEqual((body["status"], body["database"]), ("ok", "ok"))
-        self.assertIn("ai_configured", body)
+        self.assertIs(body["ai_configured"], False)
         self.assertNotIn("key", str(r.json()).replace("ai_configured", ""))
 
     @override_settings(ANTHROPIC_API_KEY="", GROQ_API_KEY="gsk_secret_value", GEMINI_API_KEY="AIza_secret_value", AI_PROVIDER="auto")
