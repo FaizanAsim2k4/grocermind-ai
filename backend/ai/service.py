@@ -26,6 +26,8 @@ logger = logging.getLogger(__name__)
 
 GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
 GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+# Bad request / bad key / forbidden: another Gemini model would answer the same way.
+NOT_WORTH_RETRYING = (400, 401, 403)
 
 
 class AINotConfigured(APIException):
@@ -38,6 +40,7 @@ class AIError(APIException):
     status_code = 502
     default_detail = "AI service error, please try again"
     default_code = "ai_error"
+    upstream_status = None  # HTTP status the AI service answered with, when there was one
 
 
 # ------------------------------------------------------------ provider choice
@@ -65,7 +68,8 @@ def pick_provider(*, image=False):
     if image:
         if _has("GEMINI_API_KEY"):
             return "gemini"
-        return "groq" if _has("GROQ_API_KEY") else None
+        # Groq reads photos only when a vision model is configured (none on our key today).
+        return "groq" if _has("GROQ_API_KEY") and _has("GROQ_VISION_MODEL") else None
     if _has("GROQ_API_KEY"):
         return "groq"
     return "gemini" if _has("GEMINI_API_KEY") else None
@@ -180,7 +184,9 @@ def _post(who, url, headers, body, timeout):
     if resp.status_code != 200:
         # The error message explains quota / bad key / unknown model.
         logger.error("%s answered %s: %s", who, resp.status_code, _error_summary(resp))
-        raise AIError()
+        error = AIError()
+        error.upstream_status = resp.status_code
+        raise error
     try:
         return resp.json()
     except ValueError as exc:
@@ -219,6 +225,33 @@ def _groq(system, content, description, schema, max_tokens, timeout, image):
 
 
 def _gemini(system, content, description, schema, max_tokens, timeout):
+    """Tries GEMINI_MODEL, then each model in GEMINI_FALLBACK_MODEL (comma separated). A busy
+    model answers 503 or stalls, so each attempt waits at most GEMINI_TIMEOUT seconds for the
+    reply; in practice three attempts fit inside the app's own 90 s wait (requests limits each
+    read, not the total, so this is not a hard cap). Applies to text calls too when Gemini is
+    the only provider. A rejected key or request (400/401/403) is not retried: the next
+    model would fail the same way and only use up quota."""
+    models = []
+    fallbacks = str(getattr(settings, "GEMINI_FALLBACK_MODEL", "") or "").split(",")
+    for name in [settings.GEMINI_MODEL, *fallbacks]:
+        name = name.strip()
+        if name and name not in models:
+            models.append(name)
+    per_try = min(timeout, getattr(settings, "GEMINI_TIMEOUT", 25))
+    error = AIError()
+    for i, model in enumerate(models):
+        try:
+            return _gemini_once(model, system, content, description, schema, max_tokens, per_try)
+        except AIError as exc:
+            error = exc
+            if exc.upstream_status in NOT_WORTH_RETRYING:
+                break
+            if i + 1 < len(models):
+                logger.warning("Gemini model %s failed, trying %s", model, models[i + 1])
+    raise error
+
+
+def _gemini_once(model, system, content, description, schema, max_tokens, timeout):
     if isinstance(content, str):
         parts = [{"text": content}]
     else:
@@ -239,7 +272,7 @@ def _gemini(system, content, description, schema, max_tokens, timeout):
         },
     }
     headers = {"x-goog-api-key": settings.GEMINI_API_KEY, "Content-Type": "application/json"}
-    url = GEMINI_URL.format(model=settings.GEMINI_MODEL)
+    url = GEMINI_URL.format(model=model)
     data = _post("Gemini", url, headers, body, timeout)
     if not isinstance(data, dict):
         raise AIError("AI returned no structured answer")

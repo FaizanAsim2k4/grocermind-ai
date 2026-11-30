@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
@@ -77,7 +78,8 @@ class _ScanScreenState extends State<ScanScreen> {
             ? e.message
             : 'Could not read the image. Please try again.');
         return;
-      } catch (_) {
+      } catch (e) {
+        if (kDebugMode) debugPrint('Receipt server unavailable, using the phone: ${e.runtimeType}: $e');
         // Server offline, not configured or rate limited: read it on the phone.
       }
       final text = await _engine.recognize(file.path);
