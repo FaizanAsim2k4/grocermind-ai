@@ -69,12 +69,15 @@ class ReceiptParser {
     final lines = text
         .split(RegExp(r'[\r\n]+'))
         .map((l) => l.trim().replaceAll(RegExp(r'\s+'), ' '))
-        .where((l) => l.isNotEmpty)
+        // A real item line is short; very long lines are OCR noise and cost regex time.
+        .where((l) => l.isNotEmpty && l.length <= 200)
         .toList();
 
     // On a normal receipt most item lines end with a price. When that is the
-    // case, lines without a price (shop name, address) are ignored.
-    final priced = lines.where((l) => _priceTail.hasMatch(l)).length;
+    // case, lines without a price (shop name, address) are ignored. With fewer
+    // than two priced lines the text is a plain list, or not a receipt at all, and
+    // only lines that look like groceries are kept (see _parseLine).
+    final priced = lines.where(_endsWithPrice).length;
     final requirePrice = priced >= 2;
 
     final items = <ScannedItem>[];
@@ -83,6 +86,18 @@ class ReceiptParser {
       if (item != null) items.add(item);
     }
     return items;
+  }
+
+  /// A price prints with two decimals ("120.00"). A date ("Nov 19"), a page number or a
+  /// phone setting ("Wi-Fi 5") also ends in a number, but that is not a price.
+  static final RegExp _decimalPrice = RegExp(r'\d[.,]\d{2}$');
+
+  static final RegExp _number = RegExp(r'\d[\d,]*(?:\.\d+)?');
+
+  static bool _endsWithPrice(String line) {
+    final tail = _priceTail.firstMatch(line);
+    if (tail == null) return false;
+    return _decimalPrice.hasMatch(_number.allMatches(tail.group(1)!).last.group(0)!);
   }
 
   static ScannedItem? _parseLine(String raw, bool requirePrice, int index) {
@@ -109,7 +124,7 @@ class ReceiptParser {
     final tail = _priceTail.firstMatch(line);
     var tokens = <String>[];
     if (tail != null) {
-      tokens = RegExp(r'\d[\d,]*(?:\.\d+)?')
+      tokens = _number
           .allMatches(tail.group(1)!)
           .map((m) => m.group(0)!)
           .toList();
@@ -121,8 +136,8 @@ class ReceiptParser {
     if (count == null && tokens.length >= 2) {
       for (final t in tokens) {
         if (!t.contains('.') && !t.contains(',')) {
-          final n = int.parse(t);
-          if (n >= 1 && n <= 99) {
+          final n = int.tryParse(t); // garbled OCR can give a number too big for an int
+          if (n != null && n >= 1 && n <= 99) {
             count = n.toDouble();
             break;
           }
@@ -155,12 +170,26 @@ class ReceiptParser {
         .map((w) => w.isEmpty ? w : w[0].toUpperCase() + w.substring(1).toLowerCase())
         .join(' ');
 
+    final category = VoiceCommandParser.guessCategory(name);
+    // Without prices there is little to tell a shopping list from random text (a phone
+    // screenshot, a page of a book), so keep only lines that look like groceries: a
+    // recognised food or household word, an explicit quantity or unit, or a price of
+    // its own (a receipt where OCR kept just one price) (TC-13).
+    final hasPrice = tokens.isNotEmpty && _decimalPrice.hasMatch(tokens.last);
+    if (!requirePrice &&
+        category == ItemCategory.other &&
+        count == null &&
+        size == null &&
+        !hasPrice) {
+      return null;
+    }
+
     return ScannedItem(
       id: 'scan_$index',
       name: name,
       quantity: quantity,
       unit: unit,
-      category: VoiceCommandParser.guessCategory(name),
+      category: category,
       source: raw,
     );
   }
