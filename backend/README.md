@@ -61,13 +61,29 @@ Set `GROQ_API_KEY` and/or `GEMINI_API_KEY` in `.env`. With `AI_PROVIDER=auto` (d
 `AI_PROVIDER=free` forces the free ones, `AI_PROVIDER=claude` forces Claude (503 if its key is missing). An unknown value logs a
 warning and means `auto`. `/api/health` shows which provider is active (`ai_text_provider`, `ai_vision_provider`), never a key.
 
-Photos: Gemini tries `GEMINI_MODEL`, then each model in `GEMINI_FALLBACK_MODEL` (comma separated, default
-`gemini-3.1-flash-lite,gemini-2.5-flash`), each attempt waiting at most `GEMINI_TIMEOUT` (default 25 s, minimum 1; an empty or bad value means 25), because models are often busy.
-A rejected key or request (400/401/403) is not retried on another model. The same failover applies to text calls
-(predictions, meal plan) when Gemini is the only provider configured. Groq reads photos only if `GROQ_VISION_MODEL` is set (empty by default: none on our key).
+Photos: Gemini tries `GEMINI_MODEL` (default `gemini-flash-lite-latest`), then each model in `GEMINI_FALLBACK_MODEL`
+(comma separated, default `gemini-3.5-flash-lite,gemini-3.5-flash`). Free capacity changes by the hour, so a model that
+works today can answer 503 tomorrow: test a few reads before relying on one, and remember that a variable set in Railway or
+`.env` overrides these defaults.
+- A 503 (overloaded) or 429 (rate limited) is tried again on the same model after `GEMINI_RETRY_DELAY` seconds (default 1.5),
+  `GEMINI_ATTEMPTS` tries in all (default 2). A timeout is not retried on the same model; a rejected key or request
+  (400/401/403) is not retried at all. Each attempt waits at most `GEMINI_TIMEOUT` (default 25 s).
+- If Gemini still fails on a photo, Groq's vision model (`GROQ_VISION_MODEL`, default `qwen/qwen3.8-27b`, the only Groq model
+  on our key that accepts images) reads it before the server answers 502, with at most `GROQ_VISION_MAX_TOKENS` (default 800)
+  because Groq limits that model to about 1000 output tokens a minute (so under heavy use the fallback can itself answer 429,
+  and the server then answers 502 and the app reads the photo on the phone). Groq still refuses non-receipts
+  (`is_receipt` false). Set `GROQ_VISION_MODEL` empty, or `GEMINI_FALLBACK_TO_GROQ=0` (also `false`, `no`, `off`), to switch
+  this off.
+- Everything aims to finish inside `AI_TOTAL_BUDGET` seconds (default 75, 10 of them kept for Groq), because the app waits
+  90 s. The figure is approximate: `requests` limits each connect and read separately. A retry pause is never longer than
+  10 s, and no retry starts if the pause plus an attempt would not fit. Empty or bad values for these numbers fall back to
+  the defaults.
+- The same Gemini failover applies to text calls (predictions, meal plan) when Gemini is the only provider configured.
 
-**Privacy:** with the free providers, household snapshots and receipt photos are sent to Groq and Google (Gemini). Free tiers
-may keep or use inputs to improve their models. Claude is the default for that reason; mention this in the project report.
+**Privacy:** with the free providers, household snapshots and receipt photos are sent to Groq and Google (Gemini). A receipt
+photo goes to Gemini first and is sent to Groq's vision model as well whenever Gemini fails, so Groq is a recipient of receipt
+photos too (switch that off with `GEMINI_FALLBACK_TO_GROQ=0`). Free tiers may keep or use inputs to improve their models.
+Claude is the default for that reason; mention Groq and Google as recipients in the project report.
 
 ## Production
 The Docker image sets `DJANGO_DEBUG=0`. On the host set `DJANGO_SECRET_KEY` (at least 32 random characters, for example from

@@ -91,6 +91,11 @@ class ProviderChoiceTests(SimpleTestCase):
         "GEMINI_MODEL": "gemini-3.8-flash",
         "GEMINI_FALLBACK_MODEL": "gemini-3.1-flash-lite, gemini-2.5-flash",
         "GEMINI_TIMEOUT": 25,
+        # The retry and the Groq fallback have their own tests (GeminiRetryAndGroqFallbackTests);
+        # off here, these tests keep checking the model-by-model behaviour on its own.
+        "GEMINI_ATTEMPTS": 1,
+        "GEMINI_RETRY_DELAY": 0,
+        "GEMINI_FALLBACK_TO_GROQ": False,
     }
 )
 class FreeModelTests(SimpleTestCase):
@@ -382,3 +387,185 @@ class ProviderSettingValueTests(SimpleTestCase):
                 self.assertEqual(service.pick_provider(), "claude")
         self.assertEqual(len(logs.output), 1)
         self.assertIn("frree", logs.output[0])
+
+
+RETRY_SETTINGS = {
+    **KEYS_OFF,
+    "GROQ_API_KEY": "gsk_secret",
+    "GEMINI_API_KEY": "AIza_secret",
+    "GROQ_MODEL": "openai/gpt-oss-120b",
+    "GROQ_VISION_MODEL": "qwen/qwen3.8-27b",
+    "GROQ_VISION_MAX_TOKENS": 800,
+    "GEMINI_MODEL": "gem-a",
+    "GEMINI_FALLBACK_MODEL": "gem-b",
+    "GEMINI_TIMEOUT": 25,
+    "GEMINI_ATTEMPTS": 2,
+    "GEMINI_RETRY_DELAY": 1.5,
+    "GEMINI_FALLBACK_TO_GROQ": True,
+    "AI_TOTAL_BUDGET": 75,
+}
+
+
+def busy(status=503):
+    return Reply({}, status, "busy")
+
+
+@override_settings(**RETRY_SETTINGS)
+class GeminiRetryAndGroqFallbackTests(SimpleTestCase):
+    """503 and 429 are retried once on the same model, then the next model, then Groq vision."""
+
+    def setUp(self):
+        patcher = mock.patch("ai.service.time.sleep")
+        self.sleep = patcher.start()
+        self.addCleanup(patcher.stop)
+
+    @staticmethod
+    def urls(post):
+        return [c.args[0] for c in post.call_args_list]
+
+    def run_call(self, replies, **kwargs):
+        with mock.patch("ai.service.requests.post", side_effect=replies) as post:
+            try:
+                return call(IMAGE), post
+            except service.AIError as exc:
+                return exc, post
+
+    def test_overloaded_model_is_tried_again_after_a_short_pause(self):
+        result, post = self.run_call([busy(503), gemini_reply('{"x": 1}')])
+        self.assertEqual(result, {"x": 1})
+        urls = self.urls(post)
+        self.assertEqual(len(urls), 2)
+        self.assertTrue(all("gem-a" in u for u in urls))  # same model twice
+        self.sleep.assert_called_once_with(1.5)
+
+    def test_rate_limit_429_is_retried_too(self):
+        result, post = self.run_call([busy(429), gemini_reply('{"x": 2}')])
+        self.assertEqual(result, {"x": 2})
+        self.assertEqual(post.call_count, 2)
+        self.sleep.assert_called_once_with(1.5)
+
+    def test_two_attempts_per_model_then_the_next_model(self):
+        result, post = self.run_call([busy(), busy(), gemini_reply('{"x": 3}')])
+        self.assertEqual(result, {"x": 3})
+        urls = self.urls(post)
+        self.assertEqual([("gem-a" in u, "gem-b" in u) for u in urls], [(True, False), (True, False), (False, True)])
+        self.sleep.assert_called_once_with(1.5)
+
+    def test_a_timeout_is_not_retried_on_the_same_model(self):
+        import requests
+
+        result, post = self.run_call([requests.ReadTimeout("slow"), gemini_reply('{"x": 4}')])
+        self.assertEqual(result, {"x": 4})
+        urls = self.urls(post)
+        self.assertIn("gem-a", urls[0])
+        self.assertIn("gem-b", urls[1])
+        self.sleep.assert_not_called()
+
+    def test_a_rejected_key_is_not_retried_but_groq_vision_still_gets_a_go(self):
+        result, post = self.run_call([busy(401), groq_reply('{"x": 5}')])
+        self.assertEqual(result, {"x": 5})
+        urls = self.urls(post)
+        self.assertEqual(len(urls), 2)
+        self.assertIn("gem-a", urls[0])
+        self.assertEqual(urls[1], service.GROQ_URL)
+        self.sleep.assert_not_called()
+
+    def test_when_every_gemini_attempt_fails_groq_vision_answers(self):
+        result, post = self.run_call([busy(), busy(), busy(), busy(), groq_reply('{"x": 6}')])
+        self.assertEqual(result, {"x": 6})
+        self.assertEqual(post.call_count, 5)  # gem-a x2, gem-b x2, then Groq
+        urls = self.urls(post)
+        self.assertEqual(urls[-1], service.GROQ_URL)
+        body = post.call_args.kwargs["json"]
+        self.assertEqual(body["model"], "qwen/qwen3.8-27b")
+        self.assertEqual(body["max_completion_tokens"], 800)  # call_tool asks for 3000: capped
+        self.assertEqual(body["messages"][1]["content"][0]["image_url"]["url"], "data:image/jpeg;base64,QUJD")
+        self.assertEqual(post.call_args.kwargs["headers"]["Authorization"], "Bearer gsk_secret")
+        self.assertEqual(self.sleep.call_count, 2)
+
+    def test_the_groq_answer_is_checked_like_any_other(self):
+        result, _ = self.run_call([busy()] * 4 + [groq_reply("no json here")])
+        self.assertIsInstance(result, service.AIError)
+        self.assertEqual(result.status_code, 502)
+
+    def test_when_gemini_and_groq_both_fail_the_answer_is_502(self):
+        result, post = self.run_call([busy()] * 4 + [Reply({}, 500, "down")])
+        self.assertIsInstance(result, service.AIError)
+        self.assertEqual(result.status_code, 502)
+        self.assertEqual(post.call_count, 5)
+
+    @override_settings(GEMINI_FALLBACK_TO_GROQ=False)
+    def test_the_groq_fallback_can_be_switched_off(self):
+        result, post = self.run_call([busy()] * 4)
+        self.assertIsInstance(result, service.AIError)
+        self.assertNotIn(service.GROQ_URL, self.urls(post))
+
+    @override_settings(GROQ_VISION_MODEL="")
+    def test_no_groq_call_when_no_vision_model_is_configured(self):
+        result, post = self.run_call([busy()] * 4)
+        self.assertIsInstance(result, service.AIError)
+        self.assertEqual(post.call_count, 4)
+        self.assertNotIn(service.GROQ_URL, self.urls(post))
+
+    def test_a_text_request_is_not_affected(self):
+        with mock.patch("ai.service.requests.post", return_value=groq_reply('{"x": 7}')) as post:
+            self.assertEqual(call("plan please"), {"x": 7})
+        self.assertEqual(post.call_args.args[0], service.GROQ_URL)  # text goes to Groq directly
+        self.assertEqual(post.call_args.kwargs["json"]["model"], "openai/gpt-oss-120b")
+
+    def test_no_new_attempt_starts_when_the_time_budget_is_spent(self):
+        import itertools
+
+        left = itertools.chain([60], itertools.repeat(-5))
+        with mock.patch("ai.service._remaining", side_effect=lambda _d: next(left)):
+            result, post = self.run_call([busy(), gemini_reply('{"x": 8}')])
+        self.assertIsInstance(result, service.AIError)
+        self.assertEqual(post.call_count, 1)  # the retry was never sent
+        self.assertNotIn(service.GROQ_URL, self.urls(post))  # and Groq had no time either
+        self.sleep.assert_not_called()  # no pause was wasted on a retry that could not run
+
+    def test_the_retry_pause_is_skipped_when_pause_plus_attempt_would_not_fit(self):
+        # 4 s left: the 1.5 s pause would leave 2.5 s, less than a real attempt needs.
+        with mock.patch("ai.service._remaining", return_value=4):
+            result, post = self.run_call([busy(), gemini_reply('{"x": 11}')])
+        self.assertEqual(result, {"x": 11})
+        urls = self.urls(post)
+        self.assertIn("gem-a", urls[0])
+        self.assertIn("gem-b", urls[1])  # straight to the next model, no sleep
+        self.sleep.assert_not_called()
+
+    def test_a_huge_retry_delay_is_clamped(self):
+        with override_settings(GEMINI_RETRY_DELAY=600):
+            result, _ = self.run_call([busy(), gemini_reply('{"x": 12}')])
+        self.assertEqual(result, {"x": 12})
+        self.sleep.assert_called_once_with(10.0)
+
+    def test_groq_keeps_a_share_of_the_budget_for_itself(self):
+        # Gemini may use up its time; the last GROQ_RESERVE seconds are kept for Groq.
+        with mock.patch("ai.service.time.monotonic", return_value=1000.0), \
+                mock.patch("ai.service._gemini", side_effect=service.AIError()) as gem, \
+                mock.patch("ai.service._groq", return_value={"x": 13}) as groq:
+            self.assertEqual(call(IMAGE), {"x": 13})
+        self.assertEqual(gem.call_args.args[-1], 1000.0 + 75 - service.GROQ_RESERVE)  # Gemini stops early
+        groq.assert_called_once()
+
+    def test_a_rate_limited_groq_after_gemini_failure_is_502(self):
+        result, post = self.run_call([busy()] * 4 + [Reply({}, 429, "limit")])
+        self.assertIsInstance(result, service.AIError)
+        self.assertEqual(result.status_code, 502)
+        self.assertEqual(post.call_count, 5)
+
+    def test_an_attempt_never_waits_longer_than_the_time_left(self):
+        with mock.patch("ai.service._remaining", return_value=10):
+            result, post = self.run_call([gemini_reply('{"x": 9}')])
+        self.assertEqual(result, {"x": 9})
+        self.assertEqual(post.call_args.kwargs["timeout"], 10)  # not the usual 25
+
+    @override_settings(GEMINI_ATTEMPTS=1)
+    def test_one_attempt_means_no_retry(self):
+        result, post = self.run_call([busy(), gemini_reply('{"x": 10}')])
+        self.assertEqual(result, {"x": 10})
+        urls = self.urls(post)
+        self.assertIn("gem-a", urls[0])
+        self.assertIn("gem-b", urls[1])  # straight to the next model
+        self.sleep.assert_not_called()

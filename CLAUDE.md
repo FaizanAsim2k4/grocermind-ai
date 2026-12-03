@@ -24,9 +24,13 @@ Repo: https://github.com/FaizanAsim2k4/grocermind-ai   (Windows 11, VS Code, Pow
   third parties: say so in the report. API keys exist ONLY in server environment variables.
   Test status: Claude is the default design but has only been tested with mocked tests (no live call: it costs money and
   `ANTHROPIC_API_KEY` is empty). The free providers were live-tested (Groq `openai/gpt-oss-120b`, Gemini `gemini-3.8-flash`;
-  `llama-3.3-70b-versatile` returns 404 on our Groq key). Receipt photos use Gemini: `gemini-3.8-flash` is often busy (503
-  or stalls), so the server falls back to `gemini-3.1-flash-lite`, then `gemini-2.5-flash` (both verified live). Groq has no vision model on our key
-  (`llama-4-scout` is 404), so `GROQ_VISION_MODEL` is empty by default.
+  `llama-3.3-70b-versatile` returns 404 on our Groq key). Receipt photos use Gemini, whose free capacity changes by the
+  hour: on 3 Dec `gemini-3.8-flash` answered 503/429 on 6 of 6 reads, `gemini-2.5-*` answers 404, and
+  `gemini-flash-lite-latest` was the most reliable (5 of 6, about 5 s). Default chain: `GEMINI_MODEL=gemini-flash-lite-latest`,
+  then `gemini-3.5-flash-lite`, `gemini-3.5-flash`. A 503 or 429 is retried once on the same model (1.5 s apart); if Gemini
+  still fails, Groq `qwen/qwen3.8-27b` (the only Groq model on our key that accepts images) reads the photo before the
+  server answers 502. All inside a 75 s budget (the app waits 90 s). Variables set in Railway or `.env` override these
+  defaults, so check `GEMINI_MODEL` there.
 
 ## Layout
 - `lib/` Flutter app: `core/services/` (api_client.dart, remote_ai.dart, inventory/household/notification services),

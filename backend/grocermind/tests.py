@@ -1,3 +1,4 @@
+import ast
 import os
 import subprocess
 import sys
@@ -66,6 +67,48 @@ class GeminiTimeoutSettingTests(SimpleTestCase):
         self.assertEqual(self.timeout_for(""), 25)  # empty: default
         self.assertEqual(self.timeout_for("abc"), 25)  # not a number: default
         self.assertEqual(self.timeout_for("0"), 1)  # never below one second
+
+
+class AiNumberSettingsTests(SimpleTestCase):
+    """The retry, budget and token settings are typed into a host dashboard: bad values are safe."""
+
+    def value_of(self, name, value):
+        env = {**os.environ, "DJANGO_DEBUG": "1", name: value, "DJANGO_SETTINGS_MODULE": "grocermind.settings"}
+        env.pop("DJANGO_TESTING", None)
+        result = subprocess.run(
+            [sys.executable, "-c", f"import grocermind.settings as s; print(repr(s.{name}))"],
+            env=env,
+            cwd=settings.BASE_DIR,
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return ast.literal_eval(result.stdout.strip())  # a number or bool printed by our own child process
+
+    def test_defaults_for_empty_and_bad_values(self):
+        for name, default in (
+            ("GEMINI_ATTEMPTS", 2),
+            ("GEMINI_RETRY_DELAY", 1.5),
+            ("AI_TOTAL_BUDGET", 75),
+            ("GROQ_VISION_MAX_TOKENS", 800),
+        ):
+            self.assertEqual(self.value_of(name, ""), default, name)
+            self.assertEqual(self.value_of(name, "abc"), default, name)
+
+    def test_valid_values_are_used_and_floors_apply(self):
+        self.assertEqual(self.value_of("GEMINI_ATTEMPTS", "3"), 3)
+        self.assertEqual(self.value_of("GEMINI_ATTEMPTS", "0"), 1)  # at least one try
+        self.assertEqual(self.value_of("GEMINI_RETRY_DELAY", "2"), 2.0)
+        self.assertEqual(self.value_of("GEMINI_RETRY_DELAY", "-5"), 0)  # never negative
+        self.assertEqual(self.value_of("AI_TOTAL_BUDGET", "1"), 10)  # leave room for one attempt
+        self.assertEqual(self.value_of("GROQ_VISION_MAX_TOKENS", "500"), 500)
+
+    def test_the_groq_fallback_switch_accepts_the_usual_spellings(self):
+        for off in ("0", "false", "No", "OFF", " 0 "):
+            self.assertIs(self.value_of("GEMINI_FALLBACK_TO_GROQ", off), False, off)
+        for on in ("1", "", "yes", "true"):
+            self.assertIs(self.value_of("GEMINI_FALLBACK_TO_GROQ", on), True, on)
 
 
 LIVE_DOMAIN = "grocermind-ai-production.up.railway.app"

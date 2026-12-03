@@ -42,17 +42,41 @@ CLAUDE_MODEL = os.environ.get("CLAUDE_MODEL", "claude-sonnet-5-5")
 AI_PROVIDER = os.environ.get("AI_PROVIDER", "auto")
 GROQ_API_KEY = os.environ.get("GROQ_API_KEY", "")
 GROQ_MODEL = os.environ.get("GROQ_MODEL", "openai/gpt-oss-120b")
-# No default vision model: llama-4-scout returns 404 on our key, so photos use Gemini only.
-GROQ_VISION_MODEL = os.environ.get("GROQ_VISION_MODEL", "")
+
+
+def _number(name, default, cast, minimum):
+    """A number from the environment. An empty or bad value (easy to type into a host
+    dashboard) must not stop the server starting, so it falls back to the default."""
+    try:
+        return max(minimum, cast(os.environ.get(name) or default))
+    except ValueError:
+        return default
+
+
+# The only Groq model on our key that accepts images (its input_modalities include "image").
+# It reads receipts in ~1.5 s and is the fallback when Gemini is down. Set the variable to an
+# empty value to switch the fallback off.
+GROQ_VISION_MODEL = os.environ.get("GROQ_VISION_MODEL", "qwen/qwen3.8-27b")
+# Groq limits that model to ~1000 output tokens a minute, so a larger request is refused.
+GROQ_VISION_MAX_TOKENS = _number("GROQ_VISION_MAX_TOKENS", 800, int, 100)
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "")
-GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-3.8-flash")
-# Tried in order when GEMINI_MODEL is busy (503 / stalls), comma separated. Both verified
-# live on a receipt photo (about 4 s each); model availability changes minute to minute.
-GEMINI_FALLBACK_MODEL = os.environ.get("GEMINI_FALLBACK_MODEL", "gemini-3.1-flash-lite,gemini-2.5-flash")
-try:  # seconds per Gemini attempt; an empty or bad value must not stop the server starting
-    GEMINI_TIMEOUT = max(1, int(os.environ.get("GEMINI_TIMEOUT") or 25))
-except ValueError:
-    GEMINI_TIMEOUT = 25
+# gemini-flash-lite-latest was the most reliable model on a receipt photo (5 of 6 reads, ~5 s);
+# gemini-3.8-flash answered 503 (overloaded) or 429 (no quota) 6 of 6 times. Free capacity changes
+# by the hour, so re-check with a few reads before relying on a model.
+GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-flash-lite-latest")
+# Tried in order when GEMINI_MODEL keeps failing (comma separated). gemini-2.5-* now answers 404.
+GEMINI_FALLBACK_MODEL = os.environ.get("GEMINI_FALLBACK_MODEL", "gemini-3.5-flash-lite,gemini-3.5-flash")
+GEMINI_TIMEOUT = _number("GEMINI_TIMEOUT", 25, int, 1)  # seconds per Gemini attempt
+# A busy model answers 503 (overloaded) or 429 (rate limited): try the same model again after a
+# short pause before moving on. Timeouts are not retried (that would double the wait).
+GEMINI_ATTEMPTS = _number("GEMINI_ATTEMPTS", 2, int, 1)
+GEMINI_RETRY_DELAY = _number("GEMINI_RETRY_DELAY", 1.5, float, 0)  # seconds between attempts
+# When Gemini still fails on a photo, try the Groq vision model before answering 502.
+GEMINI_FALLBACK_TO_GROQ = os.environ.get("GEMINI_FALLBACK_TO_GROQ", "1").strip().lower() not in ("0", "false", "no", "off")
+# The app waits 90 s for the server, so retries and fallbacks aim to finish inside this many
+# seconds (10 of them kept back for Groq). Approximate: `requests` limits each connect and
+# each read separately, so a pathological connection can run a little over.
+AI_TOTAL_BUDGET = _number("AI_TOTAL_BUDGET", 75, int, 10)
 
 if "test" in sys.argv or (DEBUG and os.environ.get("DJANGO_TESTING") == "1"):
     # Tests must never use real keys or call a real AI service. Set DJANGO_TESTING=1
