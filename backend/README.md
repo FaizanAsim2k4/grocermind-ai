@@ -73,4 +73,8 @@ may keep or use inputs to improve their models. Claude is the default for that r
 The Docker image sets `DJANGO_DEBUG=0`. On the host set `DJANGO_SECRET_KEY` (at least 32 random characters, for example from
 `python -c "import secrets; print(secrets.token_urlsafe(50))"`; the server refuses to start without it),
 `DJANGO_ALLOWED_HOSTS` if needed, and the AI key(s). Keys go only in the host's variables, never in git.
+Allowed hosts: on Railway the generated `*.up.railway.app` domains and Railway's health-check host are accepted
+automatically. Add a custom domain (comma separated) to `DJANGO_ALLOWED_HOSTS`; setting it replaces the local defaults
+(`127.0.0.1,localhost,10.0.2.2`). If every request answers a bare "Bad Request (400)", the host is not allowed: the Railway
+log line `Invalid HTTP_HOST header: '...'` names it.
 `DJANGO_TESTING=1` only matters for local test runners other than `manage.py test` and is ignored when `DJANGO_DEBUG` is off.
