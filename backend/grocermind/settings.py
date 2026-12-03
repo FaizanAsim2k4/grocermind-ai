@@ -19,10 +19,12 @@ if not DEBUG and (SECRET_KEY in ("", "dev-only-insecure-key", "change-me") or le
     # Length rule also rejects the short placeholder from .env.example.
     raise ImproperlyConfigured("Set DJANGO_SECRET_KEY (at least 32 characters) when DJANGO_DEBUG is off.")
 
-ALLOWED_HOSTS = [h.strip() for h in os.environ.get("DJANGO_ALLOWED_HOSTS", "127.0.0.1,localhost,10.0.2.2").split(",") if h.strip()]
-# Railway tells the app its public address.
-if os.environ.get("RAILWAY_PUBLIC_DOMAIN"):
-    ALLOWED_HOSTS.append(os.environ["RAILWAY_PUBLIC_DOMAIN"])
+# DJANGO_ALLOWED_HOSTS for custom domains; Railway's own domains are added automatically
+# (see hosts.py). A wrong list makes every request a bare "Bad Request (400)"; the host log
+# line "Invalid HTTP_HOST header: ..." names the host to add.
+from grocermind.hosts import allowed_hosts  # noqa: E402
+
+ALLOWED_HOSTS = allowed_hosts(os.environ)
 
 # Behind the host's HTTPS proxy the real scheme arrives in this header.
 SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
