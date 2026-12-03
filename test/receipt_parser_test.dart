@@ -66,5 +66,73 @@ THANK YOU
     test('empty text gives no items', () {
       expect(ReceiptParser.parse(''), isEmpty);
     });
+
+    test('text read off a phone home screen gives no items', () {
+      // What the on-phone reader returned for a screenshot of an Android home screen.
+      const homeScreen = 'Thu, Nov 19\nGrocerMind AI\n'
+          'Play Store Gmail Photos YouTube\nG\nSearch';
+      expect(ReceiptParser.parse(homeScreen), isEmpty);
+    });
+
+    test('unrelated words without prices give no items', () {
+      expect(ReceiptParser.parse('Settings\nBattery\nWi-Fi\nBluetooth\nDisplay'),
+          isEmpty);
+    });
+
+    test('a page of text with one stray number gives no items', () {
+      expect(ReceiptParser.parse('Page 3\nChapter Two\nThe Long Road Home'),
+          isEmpty);
+    });
+
+    test('dates and page numbers are not prices, even on two lines', () {
+      // Two lines ending in small numbers must not turn the text into a "priced receipt".
+      expect(
+          ReceiptParser.parse(
+              'Page 3\nChapter 2\nThe Long Road Home\nThu, Nov 19\nWi-Fi 5'),
+          isEmpty);
+    });
+
+    test('a huge number from garbled OCR does not crash the parser', () {
+      expect(
+          () => ReceiptParser.parse(
+              'Milk 99999999999999999999 5.00\nBread 80.00\nTOTAL 85.00'),
+          returnsNormally);
+    });
+
+    test('a very long noise line is ignored', () {
+      final noise = '${'7 ' * 150}Fizz';
+      expect(ReceiptParser.parse('$noise\nZorbo Fizz 120.00'),
+          hasLength(1));
+    });
+  });
+
+  group('TC-13 does not break plain lists or unknown brands', () {
+    test('unpriced lines keep recognised food and anything with a quantity', () {
+      final items = ReceiptParser.parse(
+          'Milk\nSugar 2kg\nBread\nQuinoa 1kg\n2 x Mystery\nBlah blah');
+      expect(items.map((i) => i.name).toList(),
+          ['Milk', 'Sugar', 'Bread', 'Quinoa', 'Mystery']);
+      expect(items[3].quantity, 1);
+      expect(items[3].unit, 'kg');
+      expect(items[4].quantity, 2);
+    });
+
+    test('a receipt where OCR kept only one price still gives that item', () {
+      final items = ReceiptParser.parse('Zorbo Fizz 120.00');
+      expect(items.map((i) => i.name).toList(), ['Zorbo Fizz']);
+    });
+
+    test('whole-number prices still work for recognised items', () {
+      // Integer prices are not counted as prices, so recognised food (or a quantity)
+      // is what keeps a line.
+      final items = ReceiptParser.parse('Milk 240\nBread 80\nRice 5kg 600');
+      expect(items.map((i) => i.name).toList(), ['Milk', 'Bread', 'Rice']);
+    });
+
+    test('unknown brand names are accepted when the receipt has prices', () {
+      final items =
+          ReceiptParser.parse('Zorbo Fizz 120.00\nWixy Pops 80.00\nTOTAL 200.00');
+      expect(items.map((i) => i.name).toList(), ['Zorbo Fizz', 'Wixy Pops']);
+    });
   });
 }
