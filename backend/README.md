@@ -61,6 +61,11 @@ Set `GROQ_API_KEY` and/or `GEMINI_API_KEY` in `.env`. With `AI_PROVIDER=auto` (d
 `AI_PROVIDER=free` forces the free ones, `AI_PROVIDER=claude` forces Claude (503 if its key is missing). An unknown value logs a
 warning and means `auto`. `/api/health` shows which provider is active (`ai_text_provider`, `ai_vision_provider`), never a key.
 
+Photos: Gemini tries `GEMINI_MODEL`, then each model in `GEMINI_FALLBACK_MODEL` (comma separated, default
+`gemini-3.1-flash-lite,gemini-2.5-flash`), each attempt waiting at most `GEMINI_TIMEOUT` (default 25 s, minimum 1; an empty or bad value means 25), because models are often busy.
+A rejected key or request (400/401/403) is not retried on another model. The same failover applies to text calls
+(predictions, meal plan) when Gemini is the only provider configured. Groq reads photos only if `GROQ_VISION_MODEL` is set (empty by default: none on our key).
+
 **Privacy:** with the free providers, household snapshots and receipt photos are sent to Groq and Google (Gemini). Free tiers
 may keep or use inputs to improve their models. Claude is the default for that reason; mention this in the project report.
 

@@ -52,9 +52,15 @@ class ProviderChoiceTests(SimpleTestCase):
         self.assertEqual(service.pick_provider(), "groq")
         self.assertEqual(service.pick_provider(image=True), "gemini")
 
-    @override_settings(**{**KEYS_OFF, "GROQ_API_KEY": "g"})
+    @override_settings(**{**KEYS_OFF, "GROQ_API_KEY": "g", "GROQ_VISION_MODEL": "some-vision-model"})
     def test_photos_fall_back_to_groq_vision(self):
         self.assertEqual(service.pick_provider(image=True), "groq")
+
+    @override_settings(**{**KEYS_OFF, "GROQ_API_KEY": "g", "GROQ_VISION_MODEL": ""})
+    def test_groq_alone_without_a_vision_model_cannot_read_photos(self):
+        self.assertIsNone(service.pick_provider(image=True))
+        self.assertEqual(service.pick_provider(), "groq")  # text still works
+        self.assertTrue(service.is_configured())
 
     @override_settings(**{**KEYS_OFF, "GEMINI_API_KEY": "m"})
     def test_gemini_alone_does_text_too(self):
@@ -80,9 +86,11 @@ class ProviderChoiceTests(SimpleTestCase):
         "GROQ_API_KEY": "gsk_secret",
         "GEMINI_API_KEY": "AIza_secret",
         # Pinned so a GROQ_MODEL / GEMINI_MODEL in a developer's .env cannot change the result.
-        "GROQ_MODEL": "llama-3.3-70b-versatile",
+        "GROQ_MODEL": "openai/gpt-oss-120b",
         "GROQ_VISION_MODEL": "meta-llama/llama-4-scout-17b-16e-instruct",
         "GEMINI_MODEL": "gemini-3.8-flash",
+        "GEMINI_FALLBACK_MODEL": "gemini-3.1-flash-lite, gemini-2.5-flash",
+        "GEMINI_TIMEOUT": 25,
     }
 )
 class FreeModelTests(SimpleTestCase):
@@ -94,7 +102,7 @@ class FreeModelTests(SimpleTestCase):
         self.assertEqual(url, service.GROQ_URL)
         self.assertEqual(post.call_args.kwargs["headers"]["Authorization"], "Bearer gsk_secret")
         self.assertEqual(body["response_format"], {"type": "json_object"})
-        self.assertEqual(body["model"], "llama-3.3-70b-versatile")
+        self.assertEqual(body["model"], "openai/gpt-oss-120b")
         self.assertIn("SYS", body["messages"][0]["content"])
         self.assertIn('"properties"', body["messages"][0]["content"])  # schema is in the prompt
         self.assertEqual(body["messages"][1]["content"], "plan please")
@@ -151,6 +159,103 @@ class FreeModelTests(SimpleTestCase):
         with mock.patch("ai.service.requests.post", return_value=Reply([1, 2])):
             with self.assertRaises(service.AIError):
                 call(IMAGE)
+
+    def test_busy_gemini_model_falls_back_to_the_next_model(self):
+        replies = [Reply({}, 503, "busy"), gemini_reply('{"x": 4}')]
+        with mock.patch("ai.service.requests.post", side_effect=replies) as post:
+            with self.assertLogs("ai.service", level="WARNING"):
+                self.assertEqual(call(IMAGE), {"x": 4})
+        urls = [c.args[0] for c in post.call_args_list]
+        self.assertEqual(len(urls), 2)
+        self.assertIn("gemini-3.8-flash", urls[0])
+        self.assertIn("gemini-3.1-flash-lite", urls[1])
+
+    def test_gemini_timeout_on_the_first_model_also_falls_back(self):
+        import requests
+
+        replies = [requests.ReadTimeout("slow"), gemini_reply('{"x": 6}')]
+        with mock.patch("ai.service.requests.post", side_effect=replies) as post:
+            self.assertEqual(call(IMAGE), {"x": 6})
+        self.assertEqual(post.call_count, 2)
+
+    def test_third_model_is_used_when_the_first_two_are_busy(self):
+        replies = [Reply({}, 503, "busy"), Reply({}, 503, "busy"), gemini_reply('{"x": 9}')]
+        with mock.patch("ai.service.requests.post", side_effect=replies) as post:
+            self.assertEqual(call(IMAGE), {"x": 9})
+        urls = [c.args[0] for c in post.call_args_list]
+        self.assertEqual(len(urls), 3)
+        self.assertIn("gemini-2.5-flash", urls[2])
+
+    def test_every_gemini_model_busy_is_502_after_exactly_three_tries(self):
+        with mock.patch("ai.service.requests.post", return_value=Reply({}, 503, "busy")) as post:
+            with self.assertRaises(service.AIError) as cm:
+                call(IMAGE)
+        self.assertEqual(cm.exception.status_code, 502)
+        self.assertEqual(post.call_count, 3)  # worst case 3 x 25 s, inside the app's 90 s wait
+
+    @override_settings(GEMINI_FALLBACK_MODEL="gemini-3.8-flash, ,gemini-2.5-flash")
+    def test_duplicates_and_blanks_in_the_fallback_list_are_ignored(self):
+        with mock.patch("ai.service.requests.post", return_value=Reply({}, 503, "busy")) as post:
+            with self.assertRaises(service.AIError):
+                call(IMAGE)
+        self.assertEqual(post.call_count, 2)
+
+    def test_each_gemini_attempt_is_capped_so_two_fit_inside_the_apps_wait(self):
+        with mock.patch("ai.service.requests.post", return_value=gemini_reply('{"x": 1}')) as post:
+            call(IMAGE)  # call_tool's own default timeout is 60 s
+        self.assertEqual(post.call_args.kwargs["timeout"], 25)
+
+    @override_settings(GEMINI_FALLBACK_MODEL="")
+    def test_no_fallback_model_means_a_single_try(self):
+        with mock.patch("ai.service.requests.post", return_value=Reply({}, 503, "busy")) as post:
+            with self.assertRaises(service.AIError):
+                call(IMAGE)
+        self.assertEqual(post.call_count, 1)
+
+    @override_settings(GEMINI_FALLBACK_MODEL=None)
+    def test_unset_fallback_setting_means_a_single_try(self):
+        with mock.patch("ai.service.requests.post", return_value=Reply({}, 503, "busy")) as post:
+            with self.assertRaises(service.AIError):
+                call(IMAGE)
+        self.assertEqual(post.call_count, 1)
+
+    def test_rejected_key_or_request_is_not_retried_on_other_models(self):
+        for status in (400, 401, 403):
+            with mock.patch("ai.service.requests.post", return_value=Reply({}, status, "no")) as post:
+                with self.assertRaises(service.AIError) as cm:
+                    call(IMAGE)
+            self.assertEqual(post.call_count, 1, status)  # a retry would only burn quota
+            self.assertEqual(cm.exception.upstream_status, status)
+            self.assertEqual(cm.exception.status_code, 502)
+
+    def test_quota_missing_model_or_server_error_still_tries_the_next_model(self):
+        for status in (404, 429, 500, 503):
+            replies = [Reply({}, status, "x"), gemini_reply('{"x": 2}')]
+            with mock.patch("ai.service.requests.post", side_effect=replies) as post:
+                self.assertEqual(call(IMAGE), {"x": 2}, status)
+            self.assertEqual(post.call_count, 2, status)
+
+    def test_unreadable_answer_on_the_last_model_is_a_plain_502(self):
+        replies = [Reply({}, 503, "busy"), gemini_reply("not json"), gemini_reply("still not json")]
+        with mock.patch("ai.service.requests.post", side_effect=replies) as post:
+            with self.assertRaises(service.AIError) as cm:
+                call(IMAGE)
+        self.assertEqual(post.call_count, 3)
+        self.assertEqual(cm.exception.status_code, 502)
+        self.assertIsNone(cm.exception.upstream_status)  # the model answered 200 with junk
+
+    def test_every_attempt_uses_the_cap_not_just_the_last(self):
+        replies = [Reply({}, 503, "busy"), gemini_reply('{"x": 1}')]
+        with mock.patch("ai.service.requests.post", side_effect=replies) as post:
+            call(IMAGE)
+        self.assertEqual([c.kwargs["timeout"] for c in post.call_args_list], [25, 25])
+
+    def test_a_callers_shorter_timeout_wins_over_the_cap(self):
+        with mock.patch("ai.service.requests.post", return_value=gemini_reply('{"x": 1}')) as post:
+            service.call_tool(
+                system="SYS", content=IMAGE, tool_name="t", description="Do it.", schema=SCHEMA, timeout=10
+            )
+        self.assertEqual(post.call_args.kwargs["timeout"], 10)
 
     def test_network_failure_becomes_502(self):
         import requests

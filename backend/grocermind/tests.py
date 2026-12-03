@@ -39,3 +39,27 @@ class ProductionSecretKeyTests(SimpleTestCase):
     def test_a_long_random_key_is_accepted(self):
         result = self.load_settings("k" * 50)
         self.assertEqual(result.returncode, 0, result.stderr)
+
+
+class GeminiTimeoutSettingTests(SimpleTestCase):
+    """An empty or bad GEMINI_TIMEOUT (easy to do in a host dashboard) must not stop the server."""
+
+    def timeout_for(self, value):
+        env = {**os.environ, "DJANGO_DEBUG": "1", "GEMINI_TIMEOUT": value, "DJANGO_SETTINGS_MODULE": "grocermind.settings"}
+        env.pop("DJANGO_TESTING", None)
+        result = subprocess.run(
+            [sys.executable, "-c", "import grocermind.settings as s; print(s.GEMINI_TIMEOUT)"],
+            env=env,
+            cwd=settings.BASE_DIR,
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return int(result.stdout.strip())
+
+    def test_valid_empty_and_bad_values(self):
+        self.assertEqual(self.timeout_for("40"), 40)
+        self.assertEqual(self.timeout_for(""), 25)  # empty: default
+        self.assertEqual(self.timeout_for("abc"), 25)  # not a number: default
+        self.assertEqual(self.timeout_for("0"), 1)  # never below one second

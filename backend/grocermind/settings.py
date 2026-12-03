@@ -39,10 +39,18 @@ CLAUDE_MODEL = os.environ.get("CLAUDE_MODEL", "claude-sonnet-5-5")
 # else the free ones), claude, or free.
 AI_PROVIDER = os.environ.get("AI_PROVIDER", "auto")
 GROQ_API_KEY = os.environ.get("GROQ_API_KEY", "")
-GROQ_MODEL = os.environ.get("GROQ_MODEL", "llama-3.3-70b-versatile")
-GROQ_VISION_MODEL = os.environ.get("GROQ_VISION_MODEL", "meta-llama/llama-4-scout-17b-16e-instruct")
+GROQ_MODEL = os.environ.get("GROQ_MODEL", "openai/gpt-oss-120b")
+# No default vision model: llama-4-scout returns 404 on our key, so photos use Gemini only.
+GROQ_VISION_MODEL = os.environ.get("GROQ_VISION_MODEL", "")
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "")
 GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-3.8-flash")
+# Tried in order when GEMINI_MODEL is busy (503 / stalls), comma separated. Both verified
+# live on a receipt photo (about 4 s each); model availability changes minute to minute.
+GEMINI_FALLBACK_MODEL = os.environ.get("GEMINI_FALLBACK_MODEL", "gemini-3.1-flash-lite,gemini-2.5-flash")
+try:  # seconds per Gemini attempt; an empty or bad value must not stop the server starting
+    GEMINI_TIMEOUT = max(1, int(os.environ.get("GEMINI_TIMEOUT") or 25))
+except ValueError:
+    GEMINI_TIMEOUT = 25
 
 if "test" in sys.argv or (DEBUG and os.environ.get("DJANGO_TESTING") == "1"):
     # Tests must never use real keys or call a real AI service. Set DJANGO_TESTING=1

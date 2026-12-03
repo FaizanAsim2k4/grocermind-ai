@@ -22,6 +22,11 @@ Repo: https://github.com/FaizanAsim2k4/grocermind-ai   (Windows 11, VS Code, Pow
   model from `CLAUDE_MODEL`, default `claude-sonnet-5-5`). Groq (text) and Gemini (receipt photos) are an optional free
   fallback chosen by `AI_PROVIDER` (`auto` = Claude if its key is set, `claude`, `free`). Free mode sends household data to
   third parties: say so in the report. API keys exist ONLY in server environment variables.
+  Test status: Claude is the default design but has only been tested with mocked tests (no live call: it costs money and
+  `ANTHROPIC_API_KEY` is empty). The free providers were live-tested (Groq `openai/gpt-oss-120b`, Gemini `gemini-3.8-flash`;
+  `llama-3.3-70b-versatile` returns 404 on our Groq key). Receipt photos use Gemini: `gemini-3.8-flash` is often busy (503
+  or stalls), so the server falls back to `gemini-3.1-flash-lite`, then `gemini-2.5-flash` (both verified live). Groq has no vision model on our key
+  (`llama-4-scout` is 404), so `GROQ_VISION_MODEL` is empty by default.
 
 ## Layout
 - `lib/` Flutter app: `core/services/` (api_client.dart, remote_ai.dart, inventory/household/notification services),
@@ -35,6 +40,9 @@ Repo: https://github.com/FaizanAsim2k4/grocermind-ai   (Windows 11, VS Code, Pow
 App:      `flutter pub get` / `flutter analyze` / `flutter test` / `flutter run`
 Backend:  `cd backend; .venv\Scripts\Activate.ps1; python manage.py test; python manage.py runserver`
 Release:  `flutter build apk --release --dart-define=API_URL=https://<railway-domain>`
+Emulator: `emulator -avd Pixel_8 -dns-server 8.8.8.8,8.8.4.4`. Without it the emulator may fail to resolve Google hosts, so
+          Firebase cannot refresh the sign-in token and the app silently uses the on-phone fallback (no request reaches the server).
+          Use `flutter run -d emulator-5554` (x86_64 only); a plain `flutter build apk --debug` also downloads ARM engines.
 Health:   `GET <server>/api/health` -> `{"status":"ok","database":"ok","ai_configured":true,"ai_text_provider":"claude","ai_vision_provider":"claude"}`
           (provider fields are `claude`, `groq`, `gemini` or null; never a key)
 
