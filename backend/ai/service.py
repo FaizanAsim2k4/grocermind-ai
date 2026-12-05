@@ -17,6 +17,7 @@ and nothing here runs without a key."""
 import json
 import logging
 import re
+import time
 
 import requests
 from django.conf import settings
@@ -28,6 +29,15 @@ GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
 GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
 # Bad request / bad key / forbidden: another Gemini model would answer the same way.
 NOT_WORTH_RETRYING = (400, 401, 403)
+# Overloaded / rate limited: the same model often answers a second later.
+RETRY_STATUSES = (503, 429)
+# Below this many seconds left in the budget a new attempt is not started.
+MIN_SECONDS_FOR_ATTEMPT = 3
+# Seconds of the budget kept back for Groq's vision model: it matters most exactly when
+# Gemini hangs, which is when the time would otherwise all be used up.
+GROQ_RESERVE = 10
+# No retry pause is ever longer than this, whatever GEMINI_RETRY_DELAY says.
+MAX_RETRY_DELAY = 10.0
 
 
 class AINotConfigured(APIException):
@@ -97,7 +107,35 @@ def call_tool(*, system, content, tool_name, description, schema, max_tokens=300
         return _claude(system, content, tool_name, description, schema, max_tokens, timeout)
     if provider == "groq":
         return _groq(system, content, description, schema, max_tokens, timeout, image)
-    return _gemini(system, content, description, schema, max_tokens, timeout)
+    deadline = time.monotonic() + getattr(settings, "AI_TOTAL_BUDGET", 75)
+    can_fall_back = image and _groq_vision_available()
+    gemini_deadline = deadline - GROQ_RESERVE if can_fall_back else deadline
+    try:
+        return _gemini(system, content, description, schema, max_tokens, timeout, gemini_deadline)
+    except AIError as exc:
+        if not can_fall_back:
+            raise
+        # Gemini is down or refusing: Groq's vision model reads receipts too (about 1.5 s). This
+        # includes a Gemini 400 (which Gemini also uses for a bad API key): the server still
+        # refuses a non-receipt, because read_receipt needs is_receipt to be true.
+        logger.warning("Gemini failed (%s), trying the Groq vision model", exc.upstream_status or "no status")
+        left = _remaining(deadline)
+        if left < MIN_SECONDS_FOR_ATTEMPT:
+            raise
+        cap = getattr(settings, "GROQ_VISION_MAX_TOKENS", 800)
+        return _groq(system, content, description, schema, min(max_tokens, cap), min(timeout, left), True)
+
+
+def _remaining(deadline):
+    return deadline - time.monotonic()
+
+
+def _groq_vision_available():
+    return (
+        bool(getattr(settings, "GEMINI_FALLBACK_TO_GROQ", True))
+        and _has("GROQ_API_KEY")
+        and _has("GROQ_VISION_MODEL")
+    )
 
 
 # ------------------------------------------------------------------ claude
@@ -224,13 +262,16 @@ def _groq(system, content, description, schema, max_tokens, timeout, image):
     return _parse_json(text, "Groq")
 
 
-def _gemini(system, content, description, schema, max_tokens, timeout):
-    """Tries GEMINI_MODEL, then each model in GEMINI_FALLBACK_MODEL (comma separated). A busy
-    model answers 503 or stalls, so each attempt waits at most GEMINI_TIMEOUT seconds for the
-    reply; in practice three attempts fit inside the app's own 90 s wait (requests limits each
-    read, not the total, so this is not a hard cap). Applies to text calls too when Gemini is
-    the only provider. A rejected key or request (400/401/403) is not retried: the next
-    model would fail the same way and only use up quota."""
+def _gemini(system, content, description, schema, max_tokens, timeout, deadline=None):
+    """Tries GEMINI_MODEL, then each model in GEMINI_FALLBACK_MODEL (comma separated).
+
+    A busy model answers 503 or 429, so the same model is tried again after
+    GEMINI_RETRY_DELAY seconds (GEMINI_ATTEMPTS tries in all) before moving on. A timeout is
+    not retried on the same model: that would double the wait. A rejected key or request
+    (400/401/403) is not retried at all: the next model would answer the same way and only use
+    up quota. Each attempt waits at most GEMINI_TIMEOUT seconds, and no attempt starts once
+    the overall `deadline` is nearly reached. Applies to text calls too when Gemini is the
+    only provider."""
     models = []
     fallbacks = str(getattr(settings, "GEMINI_FALLBACK_MODEL", "") or "").split(",")
     for name in [settings.GEMINI_MODEL, *fallbacks]:
@@ -238,16 +279,35 @@ def _gemini(system, content, description, schema, max_tokens, timeout):
         if name and name not in models:
             models.append(name)
     per_try = min(timeout, getattr(settings, "GEMINI_TIMEOUT", 25))
+    attempts = max(1, min(int(getattr(settings, "GEMINI_ATTEMPTS", 2)), 4))
+    delay = min(max(0.0, float(getattr(settings, "GEMINI_RETRY_DELAY", 1.5))), MAX_RETRY_DELAY)
     error = AIError()
     for i, model in enumerate(models):
-        try:
-            return _gemini_once(model, system, content, description, schema, max_tokens, per_try)
-        except AIError as exc:
-            error = exc
-            if exc.upstream_status in NOT_WORTH_RETRYING:
-                break
-            if i + 1 < len(models):
-                logger.warning("Gemini model %s failed, trying %s", model, models[i + 1])
+        for attempt in range(attempts):
+            left = _remaining(deadline) if deadline is not None else None
+            if left is not None and left < MIN_SECONDS_FOR_ATTEMPT:
+                logger.warning("Gemini: out of time (%.0f s left), giving up", left)
+                raise error
+            try:
+                return _gemini_once(
+                    model, system, content, description, schema, max_tokens,
+                    per_try if left is None else min(per_try, left),
+                )
+            except AIError as exc:
+                error = exc
+                if exc.upstream_status in NOT_WORTH_RETRYING:
+                    raise error
+                # Retry only if the pause plus a real attempt still fits in the budget.
+                fits = deadline is None or _remaining(deadline) - delay >= MIN_SECONDS_FOR_ATTEMPT
+                if exc.upstream_status in RETRY_STATUSES and attempt + 1 < attempts and fits:
+                    logger.warning(
+                        "Gemini model %s answered %s, trying it again in %.1f s", model, exc.upstream_status, delay
+                    )
+                    time.sleep(delay)
+                    continue
+                break  # a timeout or an unreadable answer: go to the next model
+        if i + 1 < len(models):
+            logger.warning("Gemini model %s failed, trying %s", model, models[i + 1])
     raise error
 
 
