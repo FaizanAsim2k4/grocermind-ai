@@ -31,7 +31,9 @@ class GroceryItem {
   final double quantity;
   final String unit;
   final DateTime? expiryDate;
-  final double lowStockThreshold;
+  /// The user's own "low at or below" value, or null to use [defaultLowStockFor]
+  /// the item's unit. Everything that asks "is it low?" goes through [isLowStock].
+  final double? lowStockThreshold;
 
   /// When the item was first stored (epoch milliseconds). Used for ordering.
   final int? createdAt;
@@ -42,7 +44,7 @@ class GroceryItem {
     required this.category,
     required this.quantity,
     required this.unit,
-    required this.lowStockThreshold,
+    this.lowStockThreshold,
     this.expiryDate,
     this.createdAt,
   });
@@ -54,7 +56,10 @@ class GroceryItem {
         'category': category.name,
         'quantity': quantity,
         'unit': unit,
-        'lowStockThreshold': lowStockThreshold,
+        // The user's own value (null = unit default). The old key is cleared so a
+        // typed 1 can be told apart from the 1 that older versions saved.
+        'lowStockAt': lowStockThreshold,
+        'lowStockThreshold': null,
         'expiryDate': expiryDate?.millisecondsSinceEpoch,
       };
 
@@ -69,14 +74,51 @@ class GroceryItem {
       ),
       quantity: (m['quantity'] as num?)?.toDouble() ?? 0,
       unit: (m['unit'] ?? 'pcs') as String,
-      lowStockThreshold: (m['lowStockThreshold'] as num?)?.toDouble() ?? 1,
+      lowStockThreshold: _storedThreshold(m),
       expiryDate:
           exp is num ? DateTime.fromMillisecondsSinceEpoch(exp.toInt()) : null,
       createdAt: (m['createdAt'] as num?)?.toInt(),
     );
   }
 
-  bool get isLowStock => quantity <= lowStockThreshold;
+  /// The value used for the check: the user's own, else the unit's default.
+  double get effectiveLowStockThreshold =>
+      lowStockThreshold ?? defaultLowStockFor(unit);
+
+  /// The one rule behind the "Low stock" label, the item colour, the home count
+  /// and the "running low" notification.
+  bool get isLowStock => quantity <= effectiveLowStockThreshold + 1e-9;
+
+  /// Default "low at or below" per unit: kg, L and dozen 0.5; g and ml 250;
+  /// pcs and pack 1.
+  static double defaultLowStockFor(String unit) {
+    switch (unit) {
+      case 'kg':
+      case 'L':
+      case 'dozen':
+        return 0.5;
+      case 'g':
+      case 'ml':
+        return 250;
+      default: // pcs, pack and anything unknown
+        return 1;
+    }
+  }
+
+  /// New saves keep the user's own value in `lowStockAt` (absent or null = not
+  /// set). Items saved by older versions only have `lowStockThreshold`, and those
+  /// versions always saved 1 without asking, so a stored 1 there is read as "not
+  /// set"; any other number was typed by the user and is kept.
+  static double? _storedThreshold(Map<String, dynamic> m) {
+    if (m.containsKey('lowStockAt')) {
+      final at = m['lowStockAt'];
+      return at is num && at.isFinite && at >= 0 ? at.toDouble() : null;
+    }
+    final raw = m['lowStockThreshold'];
+    if (raw is! num || !raw.isFinite || raw < 0) return null;
+    final v = raw.toDouble();
+    return v == 1 ? null : v;
+  }
 
   int? get daysToExpiry {
     final e = expiryDate;
