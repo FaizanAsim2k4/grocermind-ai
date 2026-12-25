@@ -45,7 +45,7 @@ class MealGenerateView(APIView):
             raise ValidationError({"guests": ["Must be between 0 and 50."]})
         preferences = str(request.data.get("preferences", "")).strip()[:200]
 
-        items = list(group.items.filter(quantity__gt=0))
+        items = planner.usable_items(group.items.filter(quantity__gt=0))
         if not items:  # TC-17
             return Response({"error": "Insufficient inventory for meal planning"}, status=400)
 

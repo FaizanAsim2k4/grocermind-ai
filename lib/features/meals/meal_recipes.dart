@@ -1,15 +1,69 @@
 import '../../models/meal_plan.dart';
 
+/// A pantry name is a cooked dish, sauce or seasoning (not a raw ingredient)
+/// when its LAST word says so ("Chicken Karahi", "Tomato Ketchup", "Chicken
+/// Masala") or it says "cooked" or "leftover" anywhere. Judging the last word
+/// keeps "Sandwich bread", "Mix vegetables" and "Stir fry vegetables" as
+/// ingredients. Kept in step with backend/meals/planner.py (a test compares
+/// the two lists).
+const _dishWords = {
+  'karahi', 'karhai', 'korma', 'qorma', 'pulao', 'pilau', 'pulav', 'biryani',
+  'curry', 'salan', 'handi', 'nihari', 'haleem', 'tikka', 'kebab', 'kabab',
+  'sandwich', 'burger', 'pizza', 'soup', 'stew', 'roast', 'fry', 'fried',
+  'fries', 'nugget', 'cutlet', 'samosa', 'pakora',
+};
+const _productWords = {
+  'ketchup', 'sauce', 'juice', 'shake', 'milkshake', 'masala', 'seasoning',
+  'stock', 'cube', 'flavour', 'flavor', 'spice', 'mix',
+};
+const _anywhereWords = {'cooked', 'leftover'};
+
+/// Words that make a look-alike: "Rice flour" is not rice, "Egg noodles" are
+/// not eggs.
+const _lookalikeWords = {'flour', 'noodle', 'crumb', 'coconut'};
+
+List<String> _words(String name) => [
+      for (final w in name.toLowerCase().split(RegExp(r'[^a-z]+')))
+        if (w.isNotEmpty) w
+    ];
+
+String _singular(String w) {
+  if (w.endsWith('ies') && w.length > 4) return '${w.substring(0, w.length - 3)}y';
+  if ((w.endsWith('oes') || w.endsWith('ches') || w.endsWith('shes')) &&
+      w.length > 4) {
+    return w.substring(0, w.length - 2);
+  }
+  if (w.endsWith('s') && !w.endsWith('ss') && w.length > 2) {
+    return w.substring(0, w.length - 1);
+  }
+  return w;
+}
+
+/// True if a pantry item name is a prepared dish, sauce or seasoning rather
+/// than a raw or basic ingredient.
+bool isPreparedDish(String itemName) {
+  final words = _words(itemName).map(_singular).toList();
+  if (words.isEmpty) return false;
+  if (words.any(_anywhereWords.contains)) return true;
+  return _dishWords.contains(words.last) || _productWords.contains(words.last);
+}
+
 class Ingredient {
   final String label;
   final List<String> keywords;
   const Ingredient(this.label, this.keywords);
 
-  /// True if a pantry item name (e.g. "Basmati rice", "Tomatoes") is this.
+  /// True if a pantry item name (e.g. "Basmati rice", "Tomatoes") is this
+  /// ingredient. A name only counts when it holds the ingredient word, is not a
+  /// prepared dish and is not a look-alike, so "Chicken" matches "Chicken
+  /// breast" but never "Chicken Karahi", and rice never matches "Rice flour".
   bool matches(String itemName) {
-    final words = itemName.toLowerCase().split(RegExp(r'[^a-z]+'));
+    if (isPreparedDish(itemName)) return false;
+    final words = _words(itemName);
+    final lookalike = words.map(_singular).any((w) =>
+        _lookalikeWords.contains(w) && !keywords.contains(w));
+    if (lookalike) return false;
     for (final w in words) {
-      if (w.isEmpty) continue;
       for (final k in keywords) {
         if (w == k || w == '${k}s' || w == '${k}es') return true;
       }

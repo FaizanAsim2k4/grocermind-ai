@@ -138,3 +138,106 @@ class MealTests(ApiTestCase):
             with mock.patch.object(AIRateThrottle, "get_rate", return_value="2/hour"):
                 codes = [self.gen().status_code for _ in range(3)]
         self.assertEqual(codes, [201, 201, 429])
+
+
+class IngredientCheckTests(ApiTestCase):
+    """A meal only uses raw pantry items: never another cooked dish (the 'Chicken Karahi' bug)."""
+
+    def pantry(self, *names):
+        from types import SimpleNamespace
+
+        return [SimpleNamespace(item_name=n, quantity=1, unit="kg", expiry_date=None) for n in names]
+
+    def plan(self, ingredients, pantry):
+        meal = {"name": "Chicken sandwich", "ingredients": ingredients}
+        raw = {"days": [{"breakfast": meal, "lunch": meal, "dinner": meal} for _ in range(7)]}
+        out = planner.normalize(raw, date(2026, 11, 12), planner.usable_items(pantry))
+        return out["2026-11-12"]["dinner"]["ingredients"]
+
+    def test_prepared_dishes_are_detected(self):
+        for name in ("Chicken Karahi", "chicken biryani", "Egg curry", "Tomato Ketchup", "Chicken Masala",
+                     "Chicken stock cubes", "Leftover chicken", "Cooked rice", "Chicken sandwiches"):
+            self.assertTrue(planner.is_prepared_dish(name), name)
+        for name in ("Chicken", "Chicken breast", "Basmati rice", "Eggs", "Bread", "Milk", "Bell pepper",
+                     "Sandwich bread", "Burger buns", "Mix vegetables", "Stir fry vegetables", "Fried onions",
+                     "Stew meat", "Curry leaves", "Pizza dough", "Tomato paste", "Milk powder"):
+            self.assertFalse(planner.is_prepared_dish(name), name)
+
+    def test_cooked_dishes_are_not_sent_to_the_ai(self):
+        self.assertEqual(
+            [i.item_name for i in planner.usable_items(self.pantry("Chicken Karahi", "Bread", "Eggs"))],
+            ["Bread", "Eggs"],
+        )
+
+    def test_chicken_sandwich_does_not_use_chicken_karahi(self):
+        pantry = self.pantry("Chicken Karahi", "Bread")
+        got = self.plan([{"name": "Chicken", "in_pantry": True}, {"name": "Bread", "in_pantry": True}], pantry)
+        by = {i["name"]: i["in_pantry"] for i in got}
+        self.assertEqual(by, {"Chicken": False, "Bread": True})  # chicken is something to buy
+
+    def test_model_claiming_a_dish_as_ingredient_is_dropped(self):
+        pantry = self.pantry("Chicken Karahi", "Bread")
+        got = self.plan([{"name": "Chicken Karahi", "in_pantry": True}, {"name": "Bread", "in_pantry": True}], pantry)
+        self.assertEqual([i["name"] for i in got], ["Bread"])
+
+    def test_chicken_pulao_uses_chicken_and_rice(self):
+        pantry = self.pantry("Chicken", "Basmati rice", "Chicken Karahi")
+        got = self.plan([{"name": "Chicken", "in_pantry": False}, {"name": "Rice", "in_pantry": False}], pantry)
+        self.assertEqual({i["name"]: i["in_pantry"] for i in got}, {"Chicken": True, "Rice": True})
+
+    def test_egg_sandwich_uses_eggs_and_bread(self):
+        pantry = self.pantry("Eggs", "Bread", "Chicken Karahi")
+        got = self.plan([{"name": "Egg", "in_pantry": False}, {"name": "Bread", "in_pantry": False}], pantry)
+        self.assertEqual({i["name"]: i["in_pantry"] for i in got}, {"Egg": True, "Bread": True})
+
+    def test_need_to_buy_is_only_what_is_missing_and_staples_are_skipped(self):
+        pantry = self.pantry("Bread")
+        got = self.plan([{"name": "Bread", "in_pantry": True}, {"name": "Cheese", "in_pantry": True},
+                         {"name": "Salt", "in_pantry": False}, {"name": "Cooking oil"}], pantry)
+        self.assertEqual({i["name"]: i["in_pantry"] for i in got}, {"Bread": True, "Cheese": False})
+
+    def test_odd_ingredient_shapes_from_the_model_do_not_crash(self):
+        for odd in ({"a": 1}, 5, True, "chicken"):
+            meal = {"name": "X", "ingredients": odd}
+            raw = {"days": [{"breakfast": meal, "lunch": meal, "dinner": meal} for _ in range(7)]}
+            out = planner.normalize(raw, date(2026, 11, 12), self.pantry("Bread"))
+            self.assertEqual(out["2026-11-12"]["lunch"]["ingredients"], [])
+
+    def test_lookalikes_are_not_the_plain_ingredient(self):
+        pantry = self.pantry("Rice flour", "Egg noodles", "Coconut milk")
+        got = self.plan([{"name": "Rice", "in_pantry": True}, {"name": "Egg", "in_pantry": True},
+                         {"name": "Milk", "in_pantry": True}], pantry)
+        self.assertEqual({i["name"]: i["in_pantry"] for i in got},
+                         {"Rice": False, "Egg": False, "Milk": False})
+
+    def test_specific_and_plain_names_still_match(self):
+        pantry = self.pantry("Rice", "Chicken breast", "Spring onions")
+        got = self.plan([{"name": "Basmati rice"}, {"name": "Chicken"}, {"name": "Onion"}], pantry)
+        self.assertEqual([i["in_pantry"] for i in got], [True, True, True])
+
+    def test_sauces_stay_on_the_shopping_list_but_dishes_do_not(self):
+        pantry = self.pantry("Pasta")
+        got = self.plan([{"name": "Pasta"}, {"name": "Tomato sauce"}, {"name": "Garam masala"},
+                         {"name": "Burger buns"}, {"name": "Chicken Karahi"}], pantry)
+        self.assertEqual({i["name"]: i["in_pantry"] for i in got},
+                         {"Pasta": True, "Tomato sauce": False, "Garam masala": False, "Burger buns": False})
+
+    def test_pantry_of_only_cooked_dishes_is_insufficient_and_never_calls_ai(self):
+        c = self.login("alice")
+        with mock.patch("ai.service.call_tool") as call:
+            r = c.post("/api/ai/meal-plan", {"start_date": "2026-11-12",
+                       "inventory": [{"name": "Chicken Karahi", "quantity": 1, "unit": "kg"}]}, format="json")
+        self.assertEqual(r.status_code, 400)
+        self.assertEqual(r.json()["error"], "Insufficient inventory for meal planning")
+        call.assert_not_called()
+
+    def test_prompt_hides_dishes_and_tells_the_model_the_rule(self):
+        c = self.login("alice")
+        with mock.patch("ai.service.call_tool", return_value=good_plan()) as call:
+            c.post("/api/ai/meal-plan", {"start_date": "2026-11-12", "inventory": [
+                {"name": "Eggs", "quantity": 6, "unit": "pcs"},
+                {"name": "Chicken Karahi", "quantity": 1, "unit": "kg"}]}, format="json")
+        sent = call.call_args.kwargs
+        self.assertIn("Eggs", sent["content"])
+        self.assertNotIn("Karahi", sent["content"])
+        self.assertIn("never another prepared dish", sent["system"])

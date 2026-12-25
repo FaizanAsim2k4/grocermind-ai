@@ -142,6 +142,7 @@ class MealPlanView(APIView):
             for n, q, u, e in _inventory(data)
             if q > 0
         ]
+        items = planner.usable_items(items)  # cooked dishes are not ingredients
         if not items:  # TC-17
             return Response({"error": "Insufficient inventory for meal planning"}, status=400)
 
