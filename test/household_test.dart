@@ -112,9 +112,14 @@ void errorAndRulesTests() {
     final rules = File('firestore.rules').readAsStringSync();
 
     test('every top-level path the app uses has a rule', () {
-      for (final p in ['match /users/{uid}', 'match /groups/{gid}', 'match /members/{uid}', 'match /invites/{code}']) {
+      for (final p in ['match /users/{userId}/{document=**}', 'match /groups/{gid}', 'match /members/{uid}', 'match /invites/{code}']) {
         expect(rules, contains(p), reason: p);
       }
+    });
+
+    test('the live users block is kept exactly as it is in the console', () {
+      expect(rules, contains(
+          'match /users/{userId}/{document=**} {\n      allow read, write: if request.auth != null && request.auth.uid == userId;\n    }'.replaceAll('\n', rules.contains('\r\n') ? '\r\n' : '\n')));
     });
 
     test('creating a household: owner group, owner member, invite', () {
@@ -131,7 +136,7 @@ void errorAndRulesTests() {
     });
 
     test('invite codes cannot be listed and nothing is open to everyone', () {
-      expect(rules, contains('allow get: if signedIn()'));
+      expect(rules, contains('allow get: if request.auth != null;'));
       expect(rules, isNot(contains('allow read, write: if true')));
       expect(rules, isNot(contains('allow list')));
     });
