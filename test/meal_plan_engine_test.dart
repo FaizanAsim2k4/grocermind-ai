@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:grocermind_ai/features/meals/meal_plan_engine.dart';
 import 'package:grocermind_ai/features/meals/meal_recipes.dart';
@@ -171,6 +173,164 @@ void main() {
       expect(next.meal(start, MealSlot.dinner)!.title,
           plan.meal(start, MealSlot.dinner)!.title);
       expect(plan.meal(start, MealSlot.lunch)!.title, isNot('Cereal with milk'));
+    });
+  });
+
+  group('ingredients are raw items, never another cooked dish', () {
+    PlannedMeal meal(String recipe, List<GroceryItem> pantry) =>
+        engine.describe(MealRecipes.byName(recipe)!, pantry);
+
+    test('chicken sandwich must not use Chicken Karahi', () {
+      final m = meal('Chicken sandwich', [
+        item('Chicken Karahi', 1, 'kg', cat: ItemCategory.meat),
+        item('Bread', 2, 'pack', cat: ItemCategory.bakery),
+      ]);
+      expect(m.uses, ['Bread']);
+      expect(m.uses, isNot(contains('Chicken Karahi')));
+      expect(m.missing, ['Chicken']);
+    });
+
+    test('chicken sandwich uses plain chicken even when a dish is also stored', () {
+      final m = meal('Chicken sandwich', [
+        item('Chicken Karahi', 1, 'kg', cat: ItemCategory.meat),
+        item('Chicken', 1, 'kg', cat: ItemCategory.meat),
+        item('Bread', 2, 'pack', cat: ItemCategory.bakery),
+      ]);
+      expect(m.uses, unorderedEquals(['Chicken', 'Bread']));
+      expect(m.missing, isEmpty);
+    });
+
+    test('chicken pulao uses Chicken and Rice', () {
+      final m = meal('Chicken pulao', [
+        item('Chicken Karahi', 1, 'kg', cat: ItemCategory.meat),
+        item('Chicken', 1, 'kg', cat: ItemCategory.meat),
+        item('Basmati rice', 5, 'kg'),
+      ]);
+      expect(m.uses, unorderedEquals(['Chicken', 'Basmati rice']));
+      expect(m.missing, isEmpty);
+    });
+
+    test('egg sandwich uses Eggs and Bread', () {
+      final m = meal('Egg sandwich', [
+        item('Eggs', 12, 'pcs', cat: ItemCategory.dairy),
+        item('Bread', 2, 'pack', cat: ItemCategory.bakery),
+        item('Chicken Karahi', 1, 'kg', cat: ItemCategory.meat),
+      ]);
+      expect(m.uses, unorderedEquals(['Eggs', 'Bread']));
+      expect(m.missing, isEmpty);
+    });
+
+    test('Need to buy lists only what is missing', () {
+      final m = meal('Chicken pulao', [item('Basmati rice', 5, 'kg')]);
+      expect(m.uses, ['Basmati rice']);
+      expect(m.missing, ['Chicken']);
+    });
+
+    test('a whole plan never uses a cooked dish as an ingredient', () {
+      final pantry = [
+        ...fullPantry(),
+        item('Chicken Karahi', 1, 'kg', cat: ItemCategory.meat),
+        item('Tomato Ketchup', 1, 'pack'),
+        item('Chicken Masala', 1, 'pack'),
+      ];
+      for (final seed in [1, 2, 3]) {
+        final plan = engine.generate(inventory: pantry, start: start, seed: seed).plan!;
+        for (final day in plan.dates) {
+          for (final slot in MealSlot.values) {
+            final uses = plan.meal(day, slot)!.uses;
+            for (final bad in ['Chicken Karahi', 'Tomato Ketchup', 'Chicken Masala']) {
+              expect(uses, isNot(contains(bad)), reason: '$seed ${dateKey(day)} ${slot.name}');
+            }
+          }
+        }
+      }
+    });
+
+    test('a pantry holding only a cooked dish cannot make a plan', () {
+      final r = engine.generate(
+          inventory: [item('Chicken Karahi', 1, 'kg', cat: ItemCategory.meat)],
+          start: start);
+      expect(r.error, MealPlanEngine.insufficientMessage);
+    });
+  });
+
+  group('matching is not a loose word match', () {
+    final chicken = MealRecipes.byName('Chicken sandwich')!.main.first;
+    final tomato = MealRecipes.byName('Chicken karahi')!.main.last;
+
+    test('raw and basic items match', () {
+      for (final n in ['Chicken', 'chicken breast', 'Chicken Thighs', 'Fresh chicken 1kg']) {
+        expect(chicken.matches(n), isTrue, reason: n);
+      }
+      expect(tomato.matches('Tomatoes'), isTrue);
+      expect(tomato.matches('Tomato paste'), isTrue);
+    });
+
+    test('cooked dishes, sauces and seasonings do not', () {
+      for (final n in ['Chicken Karahi', 'Chicken karahi', 'Chicken Pulao', 'Chicken Biryani',
+          'Chicken Masala', 'Chicken stock cubes', 'Chicken Nuggets', 'Leftover chicken', 'Cooked chicken']) {
+        expect(chicken.matches(n), isFalse, reason: n);
+      }
+      for (final n in ['Tomato Ketchup', 'Tomato soup', 'Tomato sauce']) {
+        expect(tomato.matches(n), isFalse, reason: n);
+      }
+    });
+
+    test('real ingredients with a dish word in the middle are kept', () {
+      final bread = MealRecipes.byName('Cheese sandwich')!.main.last;
+      final veg = MealRecipes.byName('Vegetable pulao')!.main.last;
+      expect(bread.matches('Sandwich bread'), isTrue);
+      expect(bread.matches('Burger buns'), isTrue);
+      expect(veg.matches('Mix vegetables'), isTrue);
+      expect(veg.matches('Stir fry vegetables'), isTrue);
+      expect(veg.matches('Frozen carrots'), isTrue);
+    });
+
+    test('look-alikes are not the plain ingredient', () {
+      final rice = MealRecipes.byName('Chicken pulao')!.main.last;
+      final egg = MealRecipes.byName('Egg sandwich')!.main.first;
+      final milk = MealRecipes.byName('Cereal with milk')!.main.last;
+      final flour = MealRecipes.byName('Paratha and chai')!.main.first;
+      expect(rice.matches('Rice flour'), isFalse);
+      expect(egg.matches('Egg noodles'), isFalse);
+      expect(milk.matches('Coconut milk'), isFalse);
+      expect(flour.matches('Atta flour'), isTrue); // flour IS the ingredient there
+      expect(rice.matches('Basmati rice'), isTrue);
+    });
+
+    test('plural dish names are caught too', () {
+      expect(isPreparedDish('Chicken sandwiches'), isTrue);
+      expect(isPreparedDish('Chicken nuggets'), isTrue);
+    });
+
+    test('the server and the app use the same word lists', () {
+      final py = File('backend/meals/planner.py').readAsStringSync();
+      final dart = File('lib/features/meals/meal_recipes.dart').readAsStringSync();
+      Set<String> pyList(String name) {
+        final m = RegExp('$name = frozenset\\(\\s*((?:"[^"]*"\\s*)+)\\.split', dotAll: true)
+            .firstMatch(py)!;
+        return RegExp(r'"([^"]*)"')
+            .allMatches(m.group(1)!)
+            .expand((x) => x.group(1)!.split(' '))
+            .where((w) => w.isNotEmpty)
+            .toSet();
+      }
+      Set<String> dartList(String name) {
+        final m = RegExp('const $name = \\{(.*?)\\};', dotAll: true).firstMatch(dart)!;
+        return RegExp(r"'([a-z]+)'").allMatches(m.group(1)!).map((x) => x.group(1)!).toSet();
+      }
+      expect(dartList('_dishWords'), pyList('DISH_WORDS'));
+      expect(dartList('_productWords'), pyList('PRODUCT_WORDS'));
+      expect(dartList('_anywhereWords'), pyList('ANYWHERE_WORDS'));
+      expect(dartList('_lookalikeWords'), pyList('LOOKALIKE_WORDS'));
+    });
+
+    test('isPreparedDish', () {
+      expect(isPreparedDish('Chicken Karahi'), isTrue);
+      expect(isPreparedDish('Egg curry'), isTrue);
+      expect(isPreparedDish('Daal'), isFalse);
+      expect(isPreparedDish('Basmati rice'), isFalse);
+      expect(isPreparedDish('Milk'), isFalse);
     });
   });
 }
