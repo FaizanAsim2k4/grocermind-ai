@@ -169,45 +169,6 @@ class InventoryService extends ChangeNotifier {
     _write(_col?.doc(item.id).set({...item.toMap(), 'createdAt': created}));
   }
 
-  /// Adds a few demo items (handy for presentations and testing).
-  Future<void> addSampleItems() async {
-    final col = _col;
-    if (col == null) return;
-    final now = DateTime.now();
-    DateTime inDays(int d) => now.add(Duration(days: d));
-
-    final samples = <GroceryItem>[
-      GroceryItem(
-          id: '', name: 'Milk', category: ItemCategory.dairy,
-          quantity: 1, unit: 'L', lowStockThreshold: 2, expiryDate: inDays(2)),
-      GroceryItem(
-          id: '', name: 'Eggs', category: ItemCategory.dairy,
-          quantity: 12, unit: 'pcs', lowStockThreshold: 6, expiryDate: inDays(10)),
-      GroceryItem(
-          id: '', name: 'Basmati rice', category: ItemCategory.pantry,
-          quantity: 5, unit: 'kg', lowStockThreshold: 1),
-      GroceryItem(
-          id: '', name: 'Tomatoes', category: ItemCategory.produce,
-          quantity: 0.5, unit: 'kg', lowStockThreshold: 1, expiryDate: inDays(1)),
-      GroceryItem(
-          id: '', name: 'Bread', category: ItemCategory.bakery,
-          quantity: 1, unit: 'pack', lowStockThreshold: 1, expiryDate: inDays(-1)),
-    ];
-
-    final batch = _db.batch();
-    var stamp = now.millisecondsSinceEpoch;
-    for (final s in samples) {
-      batch.set(col.doc(), {...s.toMap(), 'createdAt': stamp});
-      stamp -= 1000;
-    }
-    try {
-      await batch.commit();
-    } catch (_) {
-      _error = 'Could not add the sample items. Check your connection.';
-      notifyListeners();
-    }
-  }
-
   @override
   void dispose() {
     _sub?.cancel();
