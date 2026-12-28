@@ -42,7 +42,8 @@ class ReceiptParser {
       r'mastercard|balance|discount|rounding|round|receipt|invoice|bill|thank|'
       r'visit|welcome|tel|phone|www|http|cashier|ntn|strn|qty|quantity|'
       r'description|rate|amount|price|payment|paid|tender|savings|points|'
-      r'loyalty|branch|address)\b'
+      r'loyalty|branch|address|item\s*count|items\s+(?:sold|count|purchased)|'
+      r'(?:no\.?|number)\s+of\s+items)\b'
       r'|@|\d{1,2}[/-]\d{1,2}[/-]\d{2,4}|\d{1,2}:\d{2}',
       caseSensitive: false);
 
@@ -101,7 +102,11 @@ class ReceiptParser {
   }
 
   static ScannedItem? _parseLine(String raw, bool requirePrice, int index) {
-    var line = raw;
+    // "Milk 2L qty 2 480.00": a quantity written as "qty 2" is a count like "x2". (A header
+    // line such as "Description Qty Rate" has no number after qty and is still noise.)
+    var line = raw.replaceFirstMapped(
+        RegExp(r'\s+qty\.?:?\s*(\d{1,3})(?![\d.,]*\d)', caseSensitive: false),
+        (m) => ' x${m.group(1)}');
     if (_noise.hasMatch(line)) return null;
     line = line.replaceFirst(RegExp(r'^\d{1,3}[.)]\s+'), '');
 
@@ -154,7 +159,10 @@ class ReceiptParser {
       unit = _units[s.group(2)!.toLowerCase()] ?? 'pcs';
       line = '${line.substring(0, s.start)} ${line.substring(s.end)}';
     }
-    final quantity = size != null ? (count ?? 1) * size : (count ?? 1);
+    final rawQuantity = size != null ? (count ?? 1) * size : (count ?? 1);
+    // Garbled OCR can give a huge or zero amount: that is not an item.
+    final quantity = cleanQuantity(rawQuantity);
+    if (quantity == null || quantity <= 0) return null;
 
     var name = line.replaceAll(RegExp(r"[^A-Za-z0-9\s&'\-]"), ' ');
     name = name.replaceAll(RegExp(r'\b\d+\b'), ' ');

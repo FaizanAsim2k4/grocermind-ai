@@ -584,14 +584,15 @@ class _ItemEditorState extends State<_ItemEditor> {
   }
 
   void _done() {
-    final name = _name.text.trim();
-    final qty = double.tryParse(_qty.text.trim().replaceAll(',', '.'));
+    final name = cleanName(_name.text);
+    final qty = cleanQuantity(double.tryParse(_qty.text.trim().replaceAll(',', '.')));
     if (name.isEmpty) {
       setState(() => _error = 'Enter the item name.');
       return;
     }
     if (qty == null || qty <= 0) {
-      setState(() => _error = 'Enter a quantity above zero.');
+      setState(() => _error =
+          'Enter a quantity above zero and up to ${maxQuantity.toInt()}.');
       return;
     }
     Navigator.of(context).pop(ScannedItem(
