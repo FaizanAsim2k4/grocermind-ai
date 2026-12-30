@@ -9,7 +9,8 @@ import '../../models/grocery_item.dart';
 /// In-app notifications: {space}/notifications/{id}, where the space is the
 /// user's own (users/{uid}) or the household's (groups/{gid}).
 class NotificationService extends ChangeNotifier {
-  final FirebaseFirestore _db = FirebaseFirestore.instance;
+  // Looked up when first used, so a screen test can build the service without Firebase.
+  FirebaseFirestore get _db => FirebaseFirestore.instance;
   StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _sub;
   String? _path;
   String? _uid;

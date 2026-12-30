@@ -76,3 +76,21 @@ class HouseholdMember {
         role: (m['role'] ?? 'member') as String,
       );
 }
+
+/// Friendly text for a failed Firestore call, from its error [code]. The raw
+/// text ("[cloud_firestore/permission-denied] Missing or insufficient
+/// permissions...") is never shown to the user.
+String householdErrorMessage(String code, {String action = 'do that'}) {
+  switch (code) {
+    case 'unavailable':
+    case 'network-request-failed':
+    case 'deadline-exceeded':
+      return 'No connection. Check your internet and try again.';
+    case 'permission-denied':
+    case 'unauthenticated':
+      return 'Could not $action. The database did not allow it, so nothing '
+          'was changed. Please try again later or contact the app owner.';
+    default:
+      return 'Something went wrong. Please try again.';
+  }
+}

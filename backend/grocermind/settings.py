@@ -103,11 +103,23 @@ INSTALLED_APPS = [
 MIDDLEWARE = [
     "grocermind.request_log.RequestLogMiddleware",  # first, so it times everything below it
     "django.middleware.security.SecurityMiddleware",
+    "django.middleware.gzip.GZipMiddleware",  # JSON compresses well; the app sends Accept-Encoding
+    "grocermind.middleware.BodyLimitMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
+    "django.middleware.clickjacking.XFrameOptionsMiddleware",
 ]
+
+# Request size limits (see grocermind/middleware.py). A receipt photo is capped at 6 MB in
+# ocr/receipt.py; the rest of a multipart request is small. JSON snapshots from the app are
+# well under 1 MB (500 items, 5000 usage events).
+MAX_UPLOAD_REQUEST_BYTES = _number("MAX_UPLOAD_REQUEST_BYTES", 8 * 1024 * 1024, int, 1024)
+MAX_JSON_REQUEST_BYTES = _number("MAX_JSON_REQUEST_BYTES", 2 * 1024 * 1024, int, 1024)
+DATA_UPLOAD_MAX_MEMORY_SIZE = MAX_JSON_REQUEST_BYTES
+X_FRAME_OPTIONS = "DENY"
+SECURE_CONTENT_TYPE_NOSNIFF = True
 
 ROOT_URLCONF = "grocermind.urls"
 WSGI_APPLICATION = "grocermind.wsgi.application"
@@ -149,6 +161,10 @@ REST_FRAMEWORK = {
     "DEFAULT_THROTTLE_RATES": {
         "ai": os.environ.get("AI_RATE_LIMIT", "40/hour"),
         "ai_day": os.environ.get("AI_DAILY_LIMIT", "150/day"),
+        # Per client address, on top of the per-user limits (40/hour, 150/day), which are the real protection. This is generous
+        # on purpose: if the proxy hop count is ever wrong, everyone shares one address: one phone or script that signs in
+        # with many accounts still cannot drain the free Gemini / Groq quota.
+        "ai_ip": os.environ.get("AI_IP_RATE_LIMIT", "600/hour"),
     },
     "EXCEPTION_HANDLER": "grocermind.errors.api_exception_handler",
 }
@@ -178,3 +194,34 @@ LOGGING = {
     # One bare JSON line per request (no timestamp prefix: the host adds its own).
     "loggers": {"grocermind.request": {"handlers": ["request"], "level": "INFO", "propagate": False}},
 }
+
+# ---------------------------------------------------------------- production only
+# Local development (DJANGO_DEBUG=1, plain http) is not affected by anything below.
+if not DEBUG:
+    # The app sends a Firebase token header, not cookies, so these are belt and braces.
+    SESSION_COOKIE_SECURE = True
+    CSRF_COOKIE_SECURE = True
+    # Railway ends HTTPS at its proxy (SECURE_PROXY_SSL_HEADER above). Its health check calls
+    # the container over plain http, so /api/health must not be redirected or the deploy fails.
+    # DJANGO_SSL_REDIRECT=0 switches the redirect off if it ever causes trouble.
+    SECURE_SSL_REDIRECT = os.environ.get("DJANGO_SSL_REDIRECT", "1").strip() != "0"
+    SECURE_REDIRECT_EXEMPT = [r"^api/health$"]
+    # Small on purpose: one hour. Raise it only once HTTPS is known to work everywhere.
+    SECURE_HSTS_SECONDS = _number("DJANGO_HSTS_SECONDS", 3600, int, 0)
+    # One proxy (Railway's edge) sits in front: DRF then takes the client address from the
+    # right end of X-Forwarded-For (the part the proxy added), so a client cannot dodge the
+    # per-IP limit by sending a fake header. DRF reads this from REST_FRAMEWORK, not from the
+    # top level. If Railway ever puts a second proxy in front, set DJANGO_NUM_PROXIES=2.
+    REST_FRAMEWORK["NUM_PROXIES"] = _number("DJANGO_NUM_PROXIES", 1, int, 0)
+    # Rate-limit counters must be shared by the Gunicorn workers (the default in-memory cache is
+    # per process, which would double every limit). A file cache needs no extra service. It is
+    # reset on every deploy, which is acceptable for limits that last an hour or a day.
+    CACHES = {
+        "default": {
+            "BACKEND": "django.core.cache.backends.filebased.FileBasedCache",
+            "LOCATION": os.environ.get("DJANGO_CACHE_DIR", "/tmp/grocermind_cache"),
+            # The default (300 files) deletes a third of the counters, other users' included, when
+            # it is exceeded.
+            "OPTIONS": {"MAX_ENTRIES": 20000},
+        }
+    }

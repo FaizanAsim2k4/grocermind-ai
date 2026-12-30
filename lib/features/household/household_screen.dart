@@ -86,7 +86,8 @@ class _InputDialogState extends State<_InputDialog> {
         enabled: !_busy,
         textCapitalization: widget.capitalization,
         decoration:
-            InputDecoration(labelText: widget.label, errorText: _error),
+            InputDecoration(
+                labelText: widget.label, errorText: _error, errorMaxLines: 4),
         onSubmitted: (_) => _busy ? null : _submit(),
       ),
       actions: [

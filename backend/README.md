@@ -131,3 +131,17 @@ python scripts/p95.py --min-count 5 railway.log
 
 It prints count, average, p50, p95, p99 and the number of 5xx answers for each endpoint (ids in the path become `{id}`),
 slowest p95 first. AI endpoints are slow on purpose (they wait for Gemini/Groq); `/api/health` should be a few ms.
+
+## Production hardening (settings read from the environment)
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `DJANGO_SSL_REDIRECT` | `1` | Redirect http to https (`/api/health` is exempt). Set `0` to switch off. |
+| `DJANGO_HSTS_SECONDS` | `3600` | HSTS lifetime. Keep small until https is proven. |
+| `DJANGO_NUM_PROXIES` | `1` | Proxies in front of Django (Railway's edge). Used for the per-IP limit. |
+| `AI_RATE_LIMIT` / `AI_DAILY_LIMIT` | `40/hour` / `150/day` | Per user, AI endpoints. |
+| `AI_IP_RATE_LIMIT` | `600/hour` | Per client address, AI endpoints (second layer). |
+| `MAX_JSON_REQUEST_BYTES` / `MAX_UPLOAD_REQUEST_BYTES` | 2 MB / 8 MB | Larger requests get 413. A receipt photo is also capped at 6 MB and 20 megapixels. |
+
+Rate-limit counters live in a file cache shared by the Gunicorn workers; they reset on every deploy.
+List endpoints for inventory accept `?limit=` (default 200, max 500) and `?offset=`; the total is in the `X-Total-Count` header.

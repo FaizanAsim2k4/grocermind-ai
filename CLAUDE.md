@@ -7,7 +7,7 @@ Repo: https://github.com/FaizanAsim2k4/grocermind-ai   (Windows 11, VS Code, Pow
 
 ## Architecture (decisions already made - do not redesign)
 - Live app data (inventory, usage history, households, notifications) lives in **Firestore**
-  (`users/{uid}` and `groups/{gid}`; security rules are published in the Firebase console and are not stored in this repo).
+  (`users/{uid}` and `groups/{gid}`). Security rules: `firestore.rules` in the repo (referenced by `firebase.json`) is the intended version, but it is only live once the owner runs `firebase deploy --only firestore:rules`, which REPLACES whatever rules are in the console. Never deploy without asking; compare with the console rules first.
 - The Django backend keeps its own PostgreSQL tables for the REST API (groups, inventory, analytics...)
   but the app does NOT sync into them.
 - The app calls three **stateless** endpoints and sends a snapshot of its own data each time; the server stores nothing:

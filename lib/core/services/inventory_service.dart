@@ -13,7 +13,8 @@ import '../../models/grocery_item.dart';
 /// Changes show up in the UI immediately (optimistic update) and are written to
 /// Firestore, which also queues writes while the phone is offline.
 class InventoryService extends ChangeNotifier {
-  final FirebaseFirestore _db = FirebaseFirestore.instance;
+  // Looked up when first used, so a screen test can build the service without Firebase.
+  FirebaseFirestore get _db => FirebaseFirestore.instance;
   StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _sub;
   String? _path;
   bool _pending = false;
@@ -123,7 +124,8 @@ class InventoryService extends ChangeNotifier {
     });
   }
 
-  void add(GroceryItem item) {
+  void add(GroceryItem raw) {
+    final item = raw.sanitized(); // last line of defence against absurd values
     final now = DateTime.now().millisecondsSinceEpoch;
     _items = [_copy(item, createdAt: now), ..._items];
     notifyListeners();
@@ -131,7 +133,8 @@ class InventoryService extends ChangeNotifier {
     if (item.isLowStock) onLowStock?.call(item);
   }
 
-  void update(GroceryItem item) {
+  void update(GroceryItem raw) {
+    final item = raw.sanitized();
     final index = _items.indexWhere((i) => i.id == item.id);
     if (index == -1) return;
     final before = _items[index];
@@ -140,7 +143,10 @@ class InventoryService extends ChangeNotifier {
     _items = list;
     notifyListeners();
     final used = before.quantity - item.quantity;
-    if (used > 0 && before.unit == item.unit) onConsumed?.call(before, used);
+    // A quantity cut down from a junk value is not real usage.
+    if (used > 0 && before.unit == item.unit && before.quantity < maxQuantity) {
+      onConsumed?.call(before, used);
+    }
     if (item.isLowStock &&
         (!before.isLowStock || item.quantity < before.quantity)) {
       onLowStock?.call(item);
@@ -160,7 +166,8 @@ class InventoryService extends ChangeNotifier {
     return index;
   }
 
-  void restore(GroceryItem item, int index) {
+  void restore(GroceryItem raw, int index) {
+    final item = raw.sanitized();
     final created = item.createdAt ?? DateTime.now().millisecondsSinceEpoch;
     final list = [..._items];
     list.insert(index.clamp(0, list.length), _copy(item, createdAt: created));
