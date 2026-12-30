@@ -19,6 +19,7 @@ class RemoteAi {
 
   static const predictionModel = 'sklearn-wls-v1';
   static const _historyDays = 56;
+  static const mealPlanTimeout = Duration(seconds: 45);
 
   // ---------------------------------------------------------- predictions
 
@@ -150,7 +151,8 @@ class RemoteAi {
         'start_date': dateKey(start),
         'household_size': householdSize,
         'preferences': preferences,
-      });
+        // The AI writes a whole week, which takes longer than a forecast.
+      }, timeout: mealPlanTimeout);
       return MealPlanResult.ok(parseMealPlan(data, diet));
     } on BackendRejected catch (e) {
       return MealPlanResult.error(e.message);

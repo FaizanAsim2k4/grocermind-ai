@@ -1,3 +1,4 @@
+import 'package:flutter/cupertino.dart' show CupertinoPageTransitionsBuilder;
 import 'package:flutter/material.dart';
 
 /// Colour tokens for GrocerMind AI.
@@ -31,6 +32,11 @@ class AppTheme {
       useMaterial3: true,
       colorScheme: scheme,
       scaffoldBackgroundColor: AppColors.chalk,
+      // Screens slide up and fade in (about 300 ms); Android's default is a plain zoom.
+      pageTransitionsTheme: const PageTransitionsTheme(builders: {
+        TargetPlatform.android: FadeUpwardsPageTransitionsBuilder(),
+        TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
+      }),
       textTheme: const TextTheme(
         headlineMedium: TextStyle(
             fontSize: 28, fontWeight: FontWeight.w800, color: AppColors.ink, height: 1.15),

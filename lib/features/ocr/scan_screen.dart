@@ -81,6 +81,9 @@ class _ScanScreenState extends State<ScanScreen> {
       } catch (e) {
         if (kDebugMode) debugPrint('Receipt server unavailable, using the phone: ${e.runtimeType}: $e');
         // Server offline, not configured or rate limited: read it on the phone.
+        if (e is BackendUnavailable && e.worthMentioning && mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+        }
       }
       final text = await _engine.recognize(file.path);
       if (!mounted) return;
@@ -354,8 +357,9 @@ class _ScanScreenState extends State<ScanScreen> {
           if (_imagePath != null)
             ClipRRect(
               borderRadius: BorderRadius.circular(16),
+              // cacheHeight: decode a screen-sized copy, not the full 2400 px camera photo.
               child: Image.file(File(_imagePath!),
-                  height: 220, fit: BoxFit.cover),
+                  height: 220, cacheHeight: 440, fit: BoxFit.cover),
             ),
           const SizedBox(height: 24),
           const CircularProgressIndicator(),
@@ -413,7 +417,11 @@ class _ScanScreenState extends State<ScanScreen> {
                 child: ClipRRect(
                   borderRadius: BorderRadius.circular(10),
                   child: Image.file(File(_imagePath!),
-                      width: 52, height: 52, fit: BoxFit.cover),
+                      width: 52,
+                      height: 52,
+                      cacheWidth: 156,
+                      cacheHeight: 156,
+                      fit: BoxFit.cover),
                 ),
               ),
             Expanded(

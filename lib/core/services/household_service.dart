@@ -25,7 +25,8 @@ class HouseholdException implements Exception {
 ///   groups/{gid}/members/{uid}     who is in it
 ///   invites/{CODE}                 groupId + expiry, looked up when joining
 class HouseholdService extends ChangeNotifier {
-  final FirebaseFirestore _db = FirebaseFirestore.instance;
+  // Looked up when first used, so a screen test can build the service without Firebase.
+  FirebaseFirestore get _db => FirebaseFirestore.instance;
   StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>? _userSub;
   StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>? _groupSub;
   StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _memberSub;

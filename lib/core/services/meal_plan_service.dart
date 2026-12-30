@@ -8,7 +8,8 @@ import '../../models/meal_plan.dart';
 /// Meal plans in Firestore: users/{uid}/mealPlans/{planId}. The newest plan is
 /// the one shown. Old plans are kept as history.
 class MealPlanService extends ChangeNotifier {
-  final FirebaseFirestore _db = FirebaseFirestore.instance;
+  // Looked up when first used, so a screen test can build the service without Firebase.
+  FirebaseFirestore get _db => FirebaseFirestore.instance;
   StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _sub;
   String? _path;
   bool _pending = false;

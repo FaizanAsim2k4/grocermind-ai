@@ -13,7 +13,8 @@ import '../../models/grocery_item.dart';
 /// Changes show up in the UI immediately (optimistic update) and are written to
 /// Firestore, which also queues writes while the phone is offline.
 class InventoryService extends ChangeNotifier {
-  final FirebaseFirestore _db = FirebaseFirestore.instance;
+  // Looked up when first used, so a screen test can build the service without Firebase.
+  FirebaseFirestore get _db => FirebaseFirestore.instance;
   StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _sub;
   String? _path;
   bool _pending = false;

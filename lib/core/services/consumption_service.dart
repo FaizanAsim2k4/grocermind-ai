@@ -11,7 +11,8 @@ import '../../models/grocery_item.dart';
 /// The inventory service reports every decrease in stock here, and the
 /// prediction engine learns from these records.
 class ConsumptionService extends ChangeNotifier {
-  final FirebaseFirestore _db = FirebaseFirestore.instance;
+  // Looked up when first used, so a screen test can build the service without Firebase.
+  FirebaseFirestore get _db => FirebaseFirestore.instance;
   StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _sub;
   String? _path;
   bool _pending = false;

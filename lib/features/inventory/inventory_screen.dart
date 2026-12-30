@@ -4,6 +4,8 @@ import 'package:provider/provider.dart';
 
 import '../../core/services/inventory_service.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/widgets/motion.dart';
+import '../../core/widgets/skeleton.dart';
 import '../../models/grocery_item.dart';
 import 'widgets/item_tile.dart';
 
@@ -17,6 +19,10 @@ class InventoryScreen extends StatefulWidget {
 class _InventoryScreenState extends State<InventoryScreen> {
   String _query = '';
   ItemCategory? _category;
+  // Ids already on screen. Rows added later (a new item, a scan, an undo) slide in; the rows
+  // that were there when the list first appeared do not animate.
+  final Set<String> _shown = {};
+  bool _firstList = true;
 
   @override
   Widget build(BuildContext context) {
@@ -78,7 +84,14 @@ class _InventoryScreenState extends State<InventoryScreen> {
             ),
           ),
           const SizedBox(height: 12),
-          Expanded(child: _buildList(context, svc, items)),
+          Expanded(
+            child: FadeSwitcher(
+              child: KeyedSubtree(
+                key: ValueKey(svc.loading ? 'loading' : 'list'),
+                child: _buildList(context, svc, items),
+              ),
+            ),
+          ),
         ],
       ),
     );
@@ -106,7 +119,18 @@ class _InventoryScreenState extends State<InventoryScreen> {
   Widget _buildList(
       BuildContext context, InventoryService svc, List<GroceryItem> items) {
     if (svc.loading) {
-      return const Center(child: CircularProgressIndicator());
+      // A (re)load, for example after joining a household: the next list is a fresh start.
+      _firstList = true;
+      _shown.clear();
+      return const SkeletonList(key: ValueKey('loading'), count: 7);
+    }
+    if (_firstList) {
+      // Everything already in the pantry counts as "was there"; later additions animate in.
+      _shown.addAll(svc.items.map((i) => i.id));
+      _firstList = false;
+    } else {
+      // Forget deleted items, so an undo (which puts the same id back) slides in again.
+      _shown.retainAll(svc.items.map((i) => i.id).toSet());
     }
     if (svc.items.isEmpty) {
       return _EmptyState(
@@ -131,7 +155,12 @@ class _InventoryScreenState extends State<InventoryScreen> {
       separatorBuilder: (_, __) => const SizedBox(height: 10),
       itemBuilder: (context, index) {
         final item = items[index];
-        return Dismissible(
+        final isNew = !_firstList && !_shown.contains(item.id);
+        _shown.add(item.id);
+        return EntranceAnimation(
+          key: ValueKey('in-${item.id}'),
+          animate: isNew,
+          child: Dismissible(
           key: ValueKey(item.id),
           direction: DismissDirection.endToStart,
           background: Container(
@@ -162,7 +191,7 @@ class _InventoryScreenState extends State<InventoryScreen> {
             item: item,
             onTap: () => context.push('/inventory/edit/${item.id}'),
           ),
-        );
+        ));
       },
     );
   }
@@ -178,7 +207,7 @@ class _EmptyState extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Center(
-      child: Padding(
+      child: SingleChildScrollView(
         padding: const EdgeInsets.all(32),
         child: Column(
           mainAxisSize: MainAxisSize.min,

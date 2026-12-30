@@ -6,6 +6,7 @@ import '../../core/services/auth_service.dart';
 import '../../core/services/inventory_service.dart';
 import '../../core/services/notification_service.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/widgets/skeleton.dart';
 import '../inventory/widgets/item_tile.dart';
 
 class HomeScreen extends StatelessWidget {
@@ -25,9 +26,13 @@ class HomeScreen extends StatelessWidget {
           children: [
             Icon(Icons.shopping_basket_rounded, color: AppColors.basil),
             SizedBox(width: 8),
-            Text('GrocerMind AI',
-                style: TextStyle(
-                    fontWeight: FontWeight.w800, color: AppColors.basil)),
+            Flexible(
+              child: Text('GrocerMind AI',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                      fontWeight: FontWeight.w800, color: AppColors.basil)),
+            ),
           ],
         ),
         actions: const [_BellButton()],
@@ -94,11 +99,10 @@ class HomeScreen extends StatelessWidget {
               message: inv.error!,
             )
           else if (inv.loading)
-            const Center(
-              child: Padding(
-                padding: EdgeInsets.all(24),
-                child: CircularProgressIndicator(),
-              ),
+            const SkeletonList(
+              count: 3,
+              padding: EdgeInsets.zero,
+              scrollable: false,
             )
           else if (inv.items.isEmpty)
             _InfoCard(
@@ -248,9 +252,12 @@ class _QuickAction extends StatelessWidget {
             children: [
               Icon(icon, color: AppColors.basil),
               const SizedBox(width: 8),
-              Text(label,
-                  style: const TextStyle(
-                      fontWeight: FontWeight.w700, color: AppColors.basilDark)),
+              Flexible(
+                child: Text(label,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                        fontWeight: FontWeight.w700, color: AppColors.basilDark)),
+              ),
             ],
           ),
         ),

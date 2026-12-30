@@ -6,6 +6,8 @@ import 'package:provider/provider.dart';
 
 import '../../core/services/consumption_service.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/widgets/motion.dart';
+import '../../core/widgets/skeleton.dart';
 import '../../models/grocery_item.dart';
 import 'analytics_engine.dart';
 
@@ -63,19 +65,22 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
     return Scaffold(
       appBar: AppBar(title: const Text('Analytics')),
       body: SafeArea(
-        child: usage.loading
-            ? const Center(child: CircularProgressIndicator())
-            : ListView(
-                padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
-                children: [
-                  _monthBar(),
-                  const SizedBox(height: 12),
-                  if (summary.isEmpty)
-                    _empty(usage.events.isEmpty)
-                  else
-                    ..._content(summary),
-                ],
-              ),
+        child: FadeSwitcher(
+          child: usage.loading
+              ? const SkeletonChartPage(key: ValueKey('loading'))
+              : ListView(
+                  key: const ValueKey('content'),
+                  padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
+                  children: [
+                    _monthBar(),
+                    const SizedBox(height: 12),
+                    if (summary.isEmpty)
+                      _empty(usage.events.isEmpty)
+                    else
+                      ..._content(summary),
+                  ],
+                ),
+        ),
       ),
     );
   }
