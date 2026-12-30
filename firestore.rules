@@ -1,0 +1,94 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Each signed-in user can read and write only their own data.
+    match /users/{userId}/{document=**} {
+      allow read, write: if request.auth != null && request.auth.uid == userId;
+    }
+
+    // ---------------------------------------------------------------------
+    // Households. Everything below is new; the users block above is the rule
+    // that is already live in the Firebase console, unchanged.
+    // Paths the app uses: groups/{gid}, groups/{gid}/members/{uid},
+    // groups/{gid}/{inventory,consumption,mealPlans,notifications}/{doc}
+    // and invites/{CODE}.
+    // ---------------------------------------------------------------------
+
+    function isMember(gid) {
+      return request.auth != null &&
+        exists(/databases/$(database)/documents/groups/$(gid)/members/$(request.auth.uid));
+    }
+
+    match /groups/{gid} {
+      // Only people who are in the household can read it.
+      allow read: if isMember(gid);
+      // A signed-in user can create a household only as its owner.
+      allow create: if request.auth != null &&
+        request.resource.data.ownerUid == request.auth.uid;
+      // Only the owner changes it, and the owner cannot be swapped.
+      allow update: if request.auth != null &&
+        resource.data.ownerUid == request.auth.uid &&
+        request.resource.data.ownerUid == resource.data.ownerUid;
+      // Only the owner deletes it.
+      allow delete: if request.auth != null &&
+        resource.data.ownerUid == request.auth.uid;
+
+      match /members/{uid} {
+        allow read: if isMember(gid);
+
+        // Two ways in, always for yourself:
+        // 1. the owner adds themselves in the same batch that creates the group
+        //    (getAfter sees the group written by that batch; get() would not);
+        // 2. anyone else joins as a member with a valid, unexpired invite code.
+        allow create: if request.auth != null && request.auth.uid == uid && (
+          (
+            request.resource.data.role == 'owner' &&
+            getAfter(/databases/$(database)/documents/groups/$(gid)).data.ownerUid == request.auth.uid
+          ) || (
+            request.resource.data.role == 'member' &&
+            request.resource.data.inviteCode is string &&
+            request.resource.data.inviteCode.matches('^[A-Z0-9]{6}$') &&
+            get(/databases/$(database)/documents/invites/$(request.resource.data.inviteCode)).data.groupId == gid &&
+            get(/databases/$(database)/documents/invites/$(request.resource.data.inviteCode)).data.expiresAt > request.time.toMillis()
+          )
+        );
+
+        // Leave yourself; the owner can also remove someone. No updates.
+        allow delete: if request.auth != null && (
+          request.auth.uid == uid ||
+          get(/databases/$(database)/documents/groups/$(gid)).data.ownerUid == request.auth.uid
+        );
+      }
+
+      // Shared pantry data, listed one by one so that nothing else (above all
+      // "members", which has its own stricter rules) is opened by accident.
+      match /inventory/{doc} {
+        allow read, write: if isMember(gid);
+      }
+      match /consumption/{doc} {
+        allow read, write: if isMember(gid);
+      }
+      match /mealPlans/{doc} {
+        allow read, write: if isMember(gid);
+      }
+      match /notifications/{doc} {
+        allow read, write: if isMember(gid);
+      }
+    }
+
+    match /invites/{code} {
+      // Look up one code (joining). No listing, so codes cannot be enumerated.
+      allow get: if request.auth != null;
+      // Only the owner of the household the code points to can make a code for
+      // it (getAfter: the group may be created in the same batch).
+      allow create: if request.auth != null &&
+        request.resource.data.createdBy == request.auth.uid &&
+        request.resource.data.groupId is string &&
+        !request.resource.data.groupId.matches('.*/.*') &&
+        request.resource.data.expiresAt is number &&
+        getAfter(/databases/$(database)/documents/groups/$(request.resource.data.groupId)).data.ownerUid == request.auth.uid;
+      // Only whoever made the code can delete it. Codes cannot be edited.
+      allow delete: if request.auth != null && resource.data.createdBy == request.auth.uid;
+    }
+  }
+}

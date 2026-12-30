@@ -108,17 +108,8 @@ class HouseholdService extends ChangeNotifier {
     }, onError: (Object e) {});
   }
 
-  String _firebaseMessage(FirebaseException e) {
-    switch (e.code) {
-      case 'unavailable':
-      case 'network-request-failed':
-        return 'No connection. Check your internet and try again.';
-      case 'permission-denied':
-        return 'You do not have permission to do that.';
-      default:
-        return 'Something went wrong. Please try again.';
-    }
-  }
+  String _firebaseMessage(FirebaseException e, {String action = 'do that'}) =>
+      householdErrorMessage(e.code, action: action);
 
   Future<String> _freeCode() async {
     for (var i = 0; i < 8; i++) {
@@ -143,45 +134,77 @@ class HouseholdService extends ChangeNotifier {
     if (inHousehold) {
       throw const HouseholdException('You are already in a household.');
     }
+    // Which step failed, for the debug log (the user only sees a friendly text).
+    var step = 'looking for a free invite code';
+    var linking = false; // true while writing users/{uid}.groupId, the last step
+    DocumentReference<Map<String, dynamic>>? gref;
+    String? code;
     try {
-      final code = await _freeCode();
-      final gref = _db.collection('groups').doc();
+      code = await _freeCode();
+      final ref = gref = _db.collection('groups').doc();
       final now = DateTime.now().millisecondsSinceEpoch;
       final expires = _newExpiry();
 
+      step = 'writing the household, its owner and the invite code';
       final batch = _db.batch();
-      batch.set(gref, {
+      batch.set(ref, {
         'name': n,
         'ownerUid': user.uid,
         'inviteCode': code,
         'inviteExpiresAt': expires,
         'createdAt': now,
       });
-      batch.set(gref.collection('members').doc(user.uid), {
+      batch.set(ref.collection('members').doc(user.uid), {
         'name': user.name,
         'email': user.email,
         'role': 'owner',
         'joinedAt': now,
       });
       batch.set(_db.collection('invites').doc(code), {
-        'groupId': gref.id,
+        'groupId': ref.id,
         'expiresAt': expires,
         'createdBy': user.uid,
       });
       await batch.commit();
 
       try {
-        await _copyPersonalData(user.uid, gref.id);
+        await _copyPersonalData(user.uid, ref.id);
       } catch (_) {
         // The household still works; the pantry can be re-added.
       }
+      step = 'linking your account to the household';
+      linking = true;
       await _db
           .collection('users')
           .doc(user.uid)
-          .set({'groupId': gref.id}, SetOptions(merge: true));
+          .set({'groupId': ref.id}, SetOptions(merge: true));
     } on FirebaseException catch (e) {
-      throw HouseholdException(_firebaseMessage(e));
+      if (kDebugMode) {
+        debugPrint('Create household failed while $step: ${e.code}');
+      }
+      // Do not leave a household nobody is linked to when the database refused the
+      // last step. Only then: after a network error that write may still arrive, and
+      // the household must not be deleted under it. (Pantry rows already copied
+      // into the group are left behind, unreachable; they cannot be listed once
+      // the member document is gone.)
+      if (linking && e.code == 'permission-denied' && gref != null && code != null) {
+        await _undoCreate(gref, code, user.uid);
+      }
+      throw HouseholdException(
+          _firebaseMessage(e, action: 'create the household'));
     }
+  }
+
+  /// Best effort: removes what [create] wrote when it could not finish.
+  Future<void> _undoCreate(
+      DocumentReference<Map<String, dynamic>> gref, String code, String uid) async {
+    try {
+      final batch = _db.batch();
+      batch.delete(gref.collection('members').doc(uid));
+      batch.delete(_db.collection('invites').doc(code));
+      batch.delete(gref);
+      await batch.commit();
+    } catch (_) {}
   }
 
   Future<void> _copyPersonalData(String uid, String gid) async {
@@ -242,7 +265,7 @@ class HouseholdService extends ChangeNotifier {
       if (e.code == 'permission-denied') {
         throw const HouseholdException(invalidInviteMessage);
       }
-      throw HouseholdException(_firebaseMessage(e));
+      throw HouseholdException(_firebaseMessage(e, action: 'join the household'));
     }
   }
 
@@ -272,7 +295,7 @@ class HouseholdService extends ChangeNotifier {
           .doc(user.uid)
           .update({'groupId': FieldValue.delete()});
     } on FirebaseException catch (e) {
-      throw HouseholdException(_firebaseMessage(e));
+      throw HouseholdException(_firebaseMessage(e, action: 'leave the household'));
     }
   }
 
@@ -300,7 +323,7 @@ class HouseholdService extends ChangeNotifier {
       });
       await batch.commit();
     } on FirebaseException catch (e) {
-      throw HouseholdException(_firebaseMessage(e));
+      throw HouseholdException(_firebaseMessage(e, action: 'create a new invite code'));
     }
   }
 
