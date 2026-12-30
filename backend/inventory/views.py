@@ -9,6 +9,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from families.access import group_for_member
+from grocermind.paging import page_bounds
 from families.models import GroupMember
 from notifications.services import notify_group
 
@@ -67,8 +68,12 @@ def _item_for_member(user, item_id) -> GroceryItem:
 class InventoryListView(APIView):
     def get(self, request, group_id):
         group = group_for_member(request.user, group_id)
-        items = group.items.select_related("category").order_by("-created_at")
-        return Response([item_payload(i) for i in items])
+        offset, limit = page_bounds(request.query_params)
+        items = group.items.select_related("category").order_by("-created_at", "-id")
+        total = items.count()
+        response = Response([item_payload(i) for i in items[offset : offset + limit]])
+        response["X-Total-Count"] = str(total)
+        return response
 
 
 class InventoryAddView(APIView):
@@ -143,8 +148,9 @@ class InventoryRouteView(APIView):
 class LowStockView(APIView):
     def get(self, request, group_id):
         group = group_for_member(request.user, group_id)
-        low = [i for i in group.items.all() if i.is_low_stock]
-        return Response(
+        offset, limit = page_bounds(request.query_params)
+        low = [i for i in group.items.order_by("id") if i.is_low_stock]
+        response = Response(
             [
                 {
                     "item_id": i.id,
@@ -152,9 +158,11 @@ class LowStockView(APIView):
                     "quantity": str(i.quantity),
                     "threshold": str(i.low_stock_threshold),
                 }
-                for i in low
+                for i in low[offset : offset + limit]
             ]
         )
+        response["X-Total-Count"] = str(len(low))
+        return response
 
 
 class CategoryListView(APIView):

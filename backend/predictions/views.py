@@ -112,7 +112,8 @@ class GeneratePredictionsView(APIView):
         events = [
             engine.Event(l.item_name, l.unit, float(l.quantity_changed), l.created_at) for l in logs
         ]
-        stock = {engine.name_key(i.item_name): float(i.quantity) for i in group.items.all()}
+        group_items = list(group.items.all())  # one query, used for stock and for the links below
+        stock = {engine.name_key(i.item_name): float(i.quantity) for i in group_items}
         try:
             forecasts = engine.predict(
                 events, stock, now=now, guests=guests, household_size=group.members.count()
@@ -126,7 +127,7 @@ class GeneratePredictionsView(APIView):
         texts = _explain(forecasts) if request.data.get("explain", True) else {
             f.name: _template(f) for f in forecasts
         }
-        items = {engine.name_key(i.item_name): i for i in group.items.all()}
+        items = {engine.name_key(i.item_name): i for i in group_items}
         week = timezone.localdate()
         with transaction.atomic():
             Prediction.objects.filter(group=group, prediction_week=week).delete()
