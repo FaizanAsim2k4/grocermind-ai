@@ -5,6 +5,7 @@ import '../../core/services/consumption_service.dart';
 import '../../core/services/household_service.dart';
 import '../../core/services/inventory_service.dart';
 import '../../core/services/notification_service.dart';
+import '../../core/services/api_client.dart';
 import '../../core/services/remote_ai.dart';
 import '../../core/theme/app_theme.dart';
 import '../../models/app_notification.dart';
@@ -45,8 +46,11 @@ class _PredictionsScreenState extends State<PredictionsScreen> {
         guests: _guests,
         householdSize: size,
       );
-    } catch (_) {
+    } catch (e) {
       // Server offline, not configured or rate limited: use the phone model.
+      if (e is BackendUnavailable && e.worthMentioning && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+      }
       result = _engine.predict(
         events: events,
         inventory: items,
