@@ -94,3 +94,40 @@ automatically. Add a custom domain (comma separated) to `DJANGO_ALLOWED_HOSTS`; 
 (`127.0.0.1,localhost,10.0.2.2`). If every request answers a bare "Bad Request (400)", the host is not allowed: the Railway
 log line `Invalid HTTP_HOST header: '...'` names it.
 `DJANGO_TESTING=1` only matters for local test runners other than `manage.py test` and is ignored when `DJANGO_DEBUG` is off.
+
+## Deploy safety and rollback
+
+`railway.json` tells Railway to call `GET /api/health` (it runs one `SELECT 1`, needs no login, and answers 503 if the
+database is down) and to wait up to 120 s for it (migrations run before the server starts). Railway keeps the **old
+deployment running until the new one passes the health check** (checked while deploying, not continuously), so a bad deploy (crash on start, missing variable,
+failed migration, database down) never replaces the working one. If the process of a running deploy exits with an error, Railway restarts it
+at most 3 times (`ON_FAILURE`); that does not cover a hung process.
+
+Manual rollback, if a deploy is healthy but wrong:
+1. Railway dashboard -> your service -> **Deployments**.
+2. Find the last deployment that worked (it shows as successful, not failed or crashed).
+3. Open its menu (three dots) -> **Redeploy**. Railway runs that exact build again and swaps traffic when it is healthy.
+4. Check `GET <server>/api/health`. Then fix the problem on a branch; do not redeploy the bad commit.
+
+Note: a redeploy restores the code and the build, not the database. Migrations that already ran stay applied, so avoid
+migrations that delete columns in the same release as code that needs them.
+
+## Latency report (p95)
+
+Every request writes one JSON line to the log (method, path without the query string, status, duration in ms; no tokens,
+headers, bodies, names or emails; a path that matches no route is logged as `<unmatched>`) and the response carries `Server-Timing: app;dur=<ms>`. Switch the log off with `REQUEST_LOG=0`.
+
+```
+{"kind":"req","method":"POST","path":"/api/ai/receipt","status":200,"ms":4312.7}
+```
+
+Get the numbers (any Python 3, no packages):
+
+```
+railway logs > railway.log          # Railway CLI (`--json` output also works), or Deployments -> View logs -> copy the lines to a file
+python scripts/p95.py railway.log
+python scripts/p95.py --min-count 5 railway.log
+```
+
+It prints count, average, p50, p95, p99 and the number of 5xx answers for each endpoint (ids in the path become `{id}`),
+slowest p95 first. AI endpoints are slow on purpose (they wait for Gemini/Groq); `/api/health` should be a few ms.
