@@ -62,7 +62,7 @@ class ConsumptionService extends ChangeNotifier {
 
   /// Records that [amount] of [item] was used.
   void log(GroceryItem item, double amount) {
-    if (amount <= 0) return;
+    if (!amount.isFinite || amount <= 0 || amount > maxQuantity) return;
     unawaited(_add({
       'name': item.name,
       'category': item.category.name,

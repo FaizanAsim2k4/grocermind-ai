@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
@@ -65,6 +66,7 @@ class _ItemFormScreenState extends State<ItemFormScreen> {
     final n = _num(v ?? '');
     if (n == null || !n.isFinite) return 'Enter a number for $field.';
     if (n < 0) return '$field cannot be negative.';
+    if (n > maxQuantity) return '$field cannot be more than ${maxQuantity.toInt()}.';
     return null;
   }
 
@@ -84,9 +86,9 @@ class _ItemFormScreenState extends State<ItemFormScreen> {
     final svc = context.read<InventoryService>();
     final item = GroceryItem(
       id: _existing?.id ?? svc.newId(),
-      name: _name.text.trim(),
+      name: cleanName(_name.text),
       category: _category,
-      quantity: _num(_qty.text)!,
+      quantity: clampQuantity(_num(_qty.text)),
       unit: _unit,
       lowStockThreshold:
           _threshold.text.trim().isEmpty ? null : _num(_threshold.text),
@@ -110,11 +112,12 @@ class _ItemFormScreenState extends State<ItemFormScreen> {
                 controller: _name,
                 textCapitalization: TextCapitalization.sentences,
                 textInputAction: TextInputAction.next,
+                inputFormatters: [LengthLimitingTextInputFormatter(maxNameLength)],
                 decoration: const InputDecoration(
                   labelText: 'Item name',
                   prefixIcon: Icon(Icons.label_outline),
                 ),
-                validator: (v) => (v == null || v.trim().isEmpty)
+                validator: (v) => (v == null || cleanName(v).isEmpty)
                     ? 'Enter the item name.'
                     : null,
               ),
