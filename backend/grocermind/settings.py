@@ -101,6 +101,7 @@ INSTALLED_APPS = [
 ]
 
 MIDDLEWARE = [
+    "grocermind.request_log.RequestLogMiddleware",  # first, so it times everything below it
     "django.middleware.security.SecurityMiddleware",
     "django.middleware.gzip.GZipMiddleware",  # JSON compresses well; the app sends Accept-Encoding
     "grocermind.middleware.BodyLimitMiddleware",
@@ -173,13 +174,25 @@ LANGUAGE_CODE = "en-us"
 TIME_ZONE = "UTC"
 USE_TZ = True
 
+# REQUEST_LOG=0 switches the one-line-per-request log off.
+REQUEST_LOG = os.environ.get("REQUEST_LOG", "1").strip().lower() not in ("0", "false", "no", "off")
+
 # Errors and Claude failures go to the console, where the host collects them.
 LOGGING = {
     "version": 1,
     "disable_existing_loggers": False,
-    "formatters": {"plain": {"format": "%(asctime)s %(levelname)s %(name)s: %(message)s"}},
-    "handlers": {"console": {"class": "logging.StreamHandler", "formatter": "plain"}},
+    "formatters": {
+        "plain": {"format": "%(asctime)s %(levelname)s %(name)s: %(message)s"},
+        "bare": {"format": "%(message)s"},
+    },
+    "handlers": {
+        "console": {"class": "logging.StreamHandler", "formatter": "plain"},
+        # stdout, so the host does not label every request line as an error (stderr)
+        "request": {"class": "logging.StreamHandler", "formatter": "bare", "stream": "ext://sys.stdout"},
+    },
     "root": {"handlers": ["console"], "level": os.environ.get("LOG_LEVEL", "INFO")},
+    # One bare JSON line per request (no timestamp prefix: the host adds its own).
+    "loggers": {"grocermind.request": {"handlers": ["request"], "level": "INFO", "propagate": False}},
 }
 
 # ---------------------------------------------------------------- production only
