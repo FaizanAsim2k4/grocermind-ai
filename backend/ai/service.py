@@ -144,7 +144,9 @@ def _claude(system, content, tool_name, description, schema, max_tokens, timeout
     try:
         import anthropic
 
-        client = anthropic.Anthropic(api_key=settings.ANTHROPIC_API_KEY, timeout=timeout)
+        # max_retries=0: the SDK would otherwise retry up to twice, tripling the wait past Gunicorn's
+        # timeout. The app has an on-phone fallback, so a quick failure is better.
+        client = anthropic.Anthropic(api_key=settings.ANTHROPIC_API_KEY, timeout=timeout, max_retries=0)
         resp = client.messages.create(
             model=settings.CLAUDE_MODEL,
             max_tokens=max_tokens,

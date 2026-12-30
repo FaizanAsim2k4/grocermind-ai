@@ -1,4 +1,4 @@
-from rest_framework.throttling import UserRateThrottle
+from rest_framework.throttling import SimpleRateThrottle, UserRateThrottle
 
 
 class AIRateThrottle(UserRateThrottle):
@@ -13,4 +13,13 @@ class AIDailyThrottle(UserRateThrottle):
     scope = "ai_day"
 
 
-AI_THROTTLES = [AIRateThrottle, AIDailyThrottle]
+class AIIPThrottle(SimpleRateThrottle):
+    """Caps AI calls per client address, whoever is signed in."""
+
+    scope = "ai_ip"
+
+    def get_cache_key(self, request, view):
+        return self.cache_format % {"scope": self.scope, "ident": self.get_ident(request)}
+
+
+AI_THROTTLES = [AIRateThrottle, AIDailyThrottle, AIIPThrottle]

@@ -61,7 +61,10 @@ class LogsView(APIView):
         qs = ConsumptionLog.objects.filter(group=group)
         p = request.query_params
         if p.get("item_id"):
-            qs = qs.filter(item_id=p["item_id"])
+            try:
+                qs = qs.filter(item_id=int(p["item_id"]))
+            except ValueError:
+                raise ValidationError({"item_id": ["Must be a whole number."]})
         try:
             if p.get("start"):
                 qs = qs.filter(log_date__gte=date.fromisoformat(p["start"]))

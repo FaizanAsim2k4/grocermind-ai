@@ -94,3 +94,17 @@ automatically. Add a custom domain (comma separated) to `DJANGO_ALLOWED_HOSTS`; 
 (`127.0.0.1,localhost,10.0.2.2`). If every request answers a bare "Bad Request (400)", the host is not allowed: the Railway
 log line `Invalid HTTP_HOST header: '...'` names it.
 `DJANGO_TESTING=1` only matters for local test runners other than `manage.py test` and is ignored when `DJANGO_DEBUG` is off.
+
+## Production hardening (settings read from the environment)
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `DJANGO_SSL_REDIRECT` | `1` | Redirect http to https (`/api/health` is exempt). Set `0` to switch off. |
+| `DJANGO_HSTS_SECONDS` | `3600` | HSTS lifetime. Keep small until https is proven. |
+| `DJANGO_NUM_PROXIES` | `1` | Proxies in front of Django (Railway's edge). Used for the per-IP limit. |
+| `AI_RATE_LIMIT` / `AI_DAILY_LIMIT` | `40/hour` / `150/day` | Per user, AI endpoints. |
+| `AI_IP_RATE_LIMIT` | `600/hour` | Per client address, AI endpoints (second layer). |
+| `MAX_JSON_REQUEST_BYTES` / `MAX_UPLOAD_REQUEST_BYTES` | 2 MB / 8 MB | Larger requests get 413. A receipt photo is also capped at 6 MB and 20 megapixels. |
+
+Rate-limit counters live in a file cache shared by the Gunicorn workers; they reset on every deploy.
+List endpoints for inventory accept `?limit=` (default 200, max 500) and `?offset=`; the total is in the `X-Total-Count` header.

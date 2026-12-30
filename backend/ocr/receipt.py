@@ -9,6 +9,11 @@ from ai import service
 
 MAX_BYTES = 6 * 1024 * 1024
 MAX_SIDE = 1600
+# A receipt photo is shrunk to 1600 px anyway. Decoding costs about 3 bytes a pixel, so the cap
+# keeps eight parallel uploads (2 workers x 4 threads) under ~0.5 GB. It also stops decompression
+# bombs (a tiny file that unpacks to gigabytes); Pillow enforces the same limit itself.
+MAX_PIXELS = 20_000_000
+Image.MAX_IMAGE_PIXELS = MAX_PIXELS
 UNITS = {"pcs", "kg", "g", "L", "ml", "pack", "dozen"}
 UNIT_ALIASES = {
     "l": "L", "lt": "L", "ltr": "L", "litre": "L", "liter": "L", "litres": "L", "liters": "L",
@@ -60,8 +65,10 @@ def prepare_image(upload) -> str:
         img = Image.open(upload)
         if img.format not in ("JPEG", "PNG", "WEBP"):
             raise ValueError("format")
+        if img.width * img.height > MAX_PIXELS:
+            raise ValueError("pixels")
         img = img.convert("RGB")
-    except (UnidentifiedImageError, ValueError, OSError):
+    except (UnidentifiedImageError, ValueError, OSError, Image.DecompressionBombError):
         raise ValidationError({"image_file": ["Upload a JPEG, PNG or WEBP image."]})
     img.thumbnail((MAX_SIDE, MAX_SIDE))
     buf = io.BytesIO()
