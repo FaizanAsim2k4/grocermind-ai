@@ -5,8 +5,11 @@ import 'package:provider/provider.dart';
 import '../../core/services/household_service.dart';
 import '../../core/services/inventory_service.dart';
 import '../../core/services/meal_plan_service.dart';
+import '../../core/services/api_client.dart';
 import '../../core/services/remote_ai.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/widgets/motion.dart';
+import '../../core/widgets/skeleton.dart';
 import '../../models/meal_plan.dart';
 import 'meal_plan_engine.dart';
 
@@ -63,8 +66,11 @@ class _MealPlannerScreenState extends State<MealPlannerScreen> {
         notes: _notes,
         householdSize: size,
       );
-    } catch (_) {
+    } catch (e) {
       // Server offline, not configured or rate limited: use the phone planner.
+      if (e is BackendUnavailable && e.worthMentioning && mounted) {
+        messenger.showSnackBar(SnackBar(content: Text(e.message)));
+      }
       result = _engine.generate(
         inventory: items,
         start: start,
@@ -240,9 +246,14 @@ class _MealPlannerScreenState extends State<MealPlannerScreen> {
         ],
       ),
       body: SafeArea(
-        child: service.loading
-            ? const Center(child: CircularProgressIndicator())
-            : (plan == null ? _intro() : _planView(plan)),
+        child: FadeSwitcher(
+          child: service.loading
+              ? const SkeletonMealPage(key: ValueKey('loading'))
+              : KeyedSubtree(
+                  key: ValueKey(plan == null ? 'intro' : 'plan'),
+                  child: plan == null ? _intro() : _planView(plan),
+                ),
+        ),
       ),
     );
   }
@@ -331,13 +342,14 @@ class _MealPlannerScreenState extends State<MealPlannerScreen> {
       children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
-          child: Row(
+          // Wrap, not Row: with a large font the button moves to the next line.
+          child: Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              Expanded(
-                child: Text(
-                  '${dates.first.day}/${dates.first.month} to ${dates.last.day}/${dates.last.month}',
-                  style: Theme.of(context).textTheme.titleMedium,
-                ),
+              Text(
+                '${dates.first.day}/${dates.first.month} to ${dates.last.day}/${dates.last.month}',
+                style: Theme.of(context).textTheme.titleMedium,
               ),
               TextButton.icon(
                 onPressed: _busy ? null : _generate,
@@ -350,7 +362,8 @@ class _MealPlannerScreenState extends State<MealPlannerScreen> {
         // One row of day chips that scrolls sideways: the layout never
         // overflows on a small screen.
         SizedBox(
-          height: 68,
+          // Taller when the person uses a large font, so the date is not cut off.
+          height: 68 * MediaQuery.textScalerOf(context).scale(14) / 14,
           child: ListView.separated(
             scrollDirection: Axis.horizontal,
             padding: const EdgeInsets.symmetric(horizontal: 20),
@@ -411,7 +424,10 @@ class _MealPlannerScreenState extends State<MealPlannerScreen> {
           borderRadius: BorderRadius.circular(14),
           border: Border.all(color: selected ? AppColors.basil : AppColors.line),
         ),
-        child: Column(
+        // FittedBox: at the largest font sizes the two lines shrink a little instead of being cut.
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
             Text(_weekdays[d.weekday - 1],
@@ -425,7 +441,7 @@ class _MealPlannerScreenState extends State<MealPlannerScreen> {
                     fontWeight: FontWeight.w800,
                     color: selected ? Colors.white : AppColors.ink)),
           ],
-        ),
+        )),
       ),
     );
   }

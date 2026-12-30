@@ -19,6 +19,7 @@ class RemoteAi {
 
   static const predictionModel = 'sklearn-wls-v1';
   static const _historyDays = 56;
+  static const mealPlanTimeout = Duration(seconds: 45);
 
   // ---------------------------------------------------------- predictions
 
@@ -150,7 +151,8 @@ class RemoteAi {
         'start_date': dateKey(start),
         'household_size': householdSize,
         'preferences': preferences,
-      });
+        // The AI writes a whole week, which takes longer than a forecast.
+      }, timeout: mealPlanTimeout);
       return MealPlanResult.ok(parseMealPlan(data, diet));
     } on BackendRejected catch (e) {
       return MealPlanResult.error(e.message);
@@ -219,14 +221,14 @@ class RemoteAi {
     final out = <ScannedItem>[];
     for (final r in rows) {
       if (r is! Map) continue;
-      final name = '${r['name'] ?? ''}'.trim();
+      final name = cleanName('${r['name'] ?? ''}');
       if (name.isEmpty) continue;
       final qty = r['quantity'];
       final unit = '${r['unit'] ?? ''}';
       out.add(ScannedItem(
         id: 'ai_${out.length}',
         name: name,
-        quantity: qty is num && qty > 0 ? qty.toDouble() : 1,
+        quantity: (qty is num && qty > 0 ? cleanQuantity(qty) : null) ?? 1,
         unit: itemUnits.contains(unit) ? unit : 'pcs',
         category: ItemCategory.values.firstWhere(
           (c) => c.label == r['category'],

@@ -13,7 +13,8 @@ import '../../models/grocery_item.dart';
 /// Changes show up in the UI immediately (optimistic update) and are written to
 /// Firestore, which also queues writes while the phone is offline.
 class InventoryService extends ChangeNotifier {
-  final FirebaseFirestore _db = FirebaseFirestore.instance;
+  // Looked up when first used, so a screen test can build the service without Firebase.
+  FirebaseFirestore get _db => FirebaseFirestore.instance;
   StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _sub;
   String? _path;
   bool _pending = false;
@@ -123,7 +124,8 @@ class InventoryService extends ChangeNotifier {
     });
   }
 
-  void add(GroceryItem item) {
+  void add(GroceryItem raw) {
+    final item = raw.sanitized(); // last line of defence against absurd values
     final now = DateTime.now().millisecondsSinceEpoch;
     _items = [_copy(item, createdAt: now), ..._items];
     notifyListeners();
@@ -131,7 +133,8 @@ class InventoryService extends ChangeNotifier {
     if (item.isLowStock) onLowStock?.call(item);
   }
 
-  void update(GroceryItem item) {
+  void update(GroceryItem raw) {
+    final item = raw.sanitized();
     final index = _items.indexWhere((i) => i.id == item.id);
     if (index == -1) return;
     final before = _items[index];
@@ -140,7 +143,10 @@ class InventoryService extends ChangeNotifier {
     _items = list;
     notifyListeners();
     final used = before.quantity - item.quantity;
-    if (used > 0 && before.unit == item.unit) onConsumed?.call(before, used);
+    // A quantity cut down from a junk value is not real usage.
+    if (used > 0 && before.unit == item.unit && before.quantity < maxQuantity) {
+      onConsumed?.call(before, used);
+    }
     if (item.isLowStock &&
         (!before.isLowStock || item.quantity < before.quantity)) {
       onLowStock?.call(item);
@@ -160,52 +166,14 @@ class InventoryService extends ChangeNotifier {
     return index;
   }
 
-  void restore(GroceryItem item, int index) {
+  void restore(GroceryItem raw, int index) {
+    final item = raw.sanitized();
     final created = item.createdAt ?? DateTime.now().millisecondsSinceEpoch;
     final list = [..._items];
     list.insert(index.clamp(0, list.length), _copy(item, createdAt: created));
     _items = list;
     notifyListeners();
     _write(_col?.doc(item.id).set({...item.toMap(), 'createdAt': created}));
-  }
-
-  /// Adds a few demo items (handy for presentations and testing).
-  Future<void> addSampleItems() async {
-    final col = _col;
-    if (col == null) return;
-    final now = DateTime.now();
-    DateTime inDays(int d) => now.add(Duration(days: d));
-
-    final samples = <GroceryItem>[
-      GroceryItem(
-          id: '', name: 'Milk', category: ItemCategory.dairy,
-          quantity: 1, unit: 'L', lowStockThreshold: 2, expiryDate: inDays(2)),
-      GroceryItem(
-          id: '', name: 'Eggs', category: ItemCategory.dairy,
-          quantity: 12, unit: 'pcs', lowStockThreshold: 6, expiryDate: inDays(10)),
-      GroceryItem(
-          id: '', name: 'Basmati rice', category: ItemCategory.pantry,
-          quantity: 5, unit: 'kg', lowStockThreshold: 1),
-      GroceryItem(
-          id: '', name: 'Tomatoes', category: ItemCategory.produce,
-          quantity: 0.5, unit: 'kg', lowStockThreshold: 1, expiryDate: inDays(1)),
-      GroceryItem(
-          id: '', name: 'Bread', category: ItemCategory.bakery,
-          quantity: 1, unit: 'pack', lowStockThreshold: 1, expiryDate: inDays(-1)),
-    ];
-
-    final batch = _db.batch();
-    var stamp = now.millisecondsSinceEpoch;
-    for (final s in samples) {
-      batch.set(col.doc(), {...s.toMap(), 'createdAt': stamp});
-      stamp -= 1000;
-    }
-    try {
-      await batch.commit();
-    } catch (_) {
-      _error = 'Could not add the sample items. Check your connection.';
-      notifyListeners();
-    }
   }
 
   @override

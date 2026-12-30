@@ -11,7 +11,8 @@ import '../../models/grocery_item.dart';
 /// The inventory service reports every decrease in stock here, and the
 /// prediction engine learns from these records.
 class ConsumptionService extends ChangeNotifier {
-  final FirebaseFirestore _db = FirebaseFirestore.instance;
+  // Looked up when first used, so a screen test can build the service without Firebase.
+  FirebaseFirestore get _db => FirebaseFirestore.instance;
   StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _sub;
   String? _path;
   bool _pending = false;
@@ -62,7 +63,7 @@ class ConsumptionService extends ChangeNotifier {
 
   /// Records that [amount] of [item] was used.
   void log(GroceryItem item, double amount) {
-    if (amount <= 0) return;
+    if (!amount.isFinite || amount <= 0 || amount > maxQuantity) return;
     unawaited(_add({
       'name': item.name,
       'category': item.category.name,
@@ -81,8 +82,9 @@ class ConsumptionService extends ChangeNotifier {
     }
   }
 
-  /// Adds six weeks of realistic usage for the sample pantry items, so the
-  /// predictions screen can be demonstrated straight away.
+  /// Adds six weeks of realistic usage (milk, eggs, rice, tomatoes, bread), so the
+  /// predictions and analytics screens can be demonstrated straight away. Used by
+  /// the "Load demo history" links on those two screens.
   Future<void> addSampleHistory() async {
     final col = _col;
     if (col == null) return;

@@ -7,7 +7,7 @@ Repo: https://github.com/FaizanAsim2k4/grocermind-ai   (Windows 11, VS Code, Pow
 
 ## Architecture (decisions already made - do not redesign)
 - Live app data (inventory, usage history, households, notifications) lives in **Firestore**
-  (`users/{uid}` and `groups/{gid}`; security rules are published in the Firebase console and are not stored in this repo).
+  (`users/{uid}` and `groups/{gid}`). Security rules: `firestore.rules` in the repo (referenced by `firebase.json`) is the intended version, but it is only live once the owner runs `firebase deploy --only firestore:rules`, which REPLACES whatever rules are in the console. Never deploy without asking; compare with the console rules first.
 - The Django backend keeps its own PostgreSQL tables for the REST API (groups, inventory, analytics...)
   but the app does NOT sync into them.
 - The app calls three **stateless** endpoints and sends a snapshot of its own data each time; the server stores nothing:
@@ -22,6 +22,15 @@ Repo: https://github.com/FaizanAsim2k4/grocermind-ai   (Windows 11, VS Code, Pow
   model from `CLAUDE_MODEL`, default `claude-sonnet-5-5`). Groq (text) and Gemini (receipt photos) are an optional free
   fallback chosen by `AI_PROVIDER` (`auto` = Claude if its key is set, `claude`, `free`). Free mode sends household data to
   third parties: say so in the report. API keys exist ONLY in server environment variables.
+  Test status: Claude is the default design but has only been tested with mocked tests (no live call: it costs money and
+  `ANTHROPIC_API_KEY` is empty). The free providers were live-tested (Groq `openai/gpt-oss-120b`, Gemini `gemini-3.8-flash`;
+  `llama-3.3-70b-versatile` returns 404 on our Groq key). Receipt photos use Gemini, whose free capacity changes by the
+  hour: on 3 Dec `gemini-3.8-flash` answered 503/429 on 6 of 6 reads, `gemini-2.5-*` answers 404, and
+  `gemini-flash-lite-latest` was the most reliable (5 of 6, about 5 s). Default chain: `GEMINI_MODEL=gemini-flash-lite-latest`,
+  then `gemini-3.5-flash-lite`, `gemini-3.5-flash`. A 503 or 429 is retried once on the same model (1.5 s apart); if Gemini
+  still fails, Groq `qwen/qwen3.8-27b` (the only Groq model on our key that accepts images) reads the photo before the
+  server answers 502. All inside a 75 s budget (the app waits 90 s). Variables set in Railway or `.env` override these
+  defaults, so check `GEMINI_MODEL` there.
 
 ## Layout
 - `lib/` Flutter app: `core/services/` (api_client.dart, remote_ai.dart, inventory/household/notification services),
@@ -35,6 +44,9 @@ Repo: https://github.com/FaizanAsim2k4/grocermind-ai   (Windows 11, VS Code, Pow
 App:      `flutter pub get` / `flutter analyze` / `flutter test` / `flutter run`
 Backend:  `cd backend; .venv\Scripts\Activate.ps1; python manage.py test; python manage.py runserver`
 Release:  `flutter build apk --release --dart-define=API_URL=https://<railway-domain>`
+Emulator: `emulator -avd Pixel_8 -dns-server 8.8.8.8,8.8.4.4`. Without it the emulator may fail to resolve Google hosts, so
+          Firebase cannot refresh the sign-in token and the app silently uses the on-phone fallback (no request reaches the server).
+          Use `flutter run -d emulator-5554` (x86_64 only); a plain `flutter build apk --debug` also downloads ARM engines.
 Health:   `GET <server>/api/health` -> `{"status":"ok","database":"ok","ai_configured":true,"ai_text_provider":"claude","ai_vision_provider":"claude"}`
           (provider fields are `claude`, `groq`, `gemini` or null; never a key)
 

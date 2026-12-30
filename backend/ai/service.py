@@ -17,6 +17,7 @@ and nothing here runs without a key."""
 import json
 import logging
 import re
+import time
 
 import requests
 from django.conf import settings
@@ -26,6 +27,17 @@ logger = logging.getLogger(__name__)
 
 GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
 GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+# Bad request / bad key / forbidden: another Gemini model would answer the same way.
+NOT_WORTH_RETRYING = (400, 401, 403)
+# Overloaded / rate limited: the same model often answers a second later.
+RETRY_STATUSES = (503, 429)
+# Below this many seconds left in the budget a new attempt is not started.
+MIN_SECONDS_FOR_ATTEMPT = 3
+# Seconds of the budget kept back for Groq's vision model: it matters most exactly when
+# Gemini hangs, which is when the time would otherwise all be used up.
+GROQ_RESERVE = 10
+# No retry pause is ever longer than this, whatever GEMINI_RETRY_DELAY says.
+MAX_RETRY_DELAY = 10.0
 
 
 class AINotConfigured(APIException):
@@ -38,6 +50,7 @@ class AIError(APIException):
     status_code = 502
     default_detail = "AI service error, please try again"
     default_code = "ai_error"
+    upstream_status = None  # HTTP status the AI service answered with, when there was one
 
 
 # ------------------------------------------------------------ provider choice
@@ -65,7 +78,8 @@ def pick_provider(*, image=False):
     if image:
         if _has("GEMINI_API_KEY"):
             return "gemini"
-        return "groq" if _has("GROQ_API_KEY") else None
+        # Groq reads photos only when a vision model is configured (none on our key today).
+        return "groq" if _has("GROQ_API_KEY") and _has("GROQ_VISION_MODEL") else None
     if _has("GROQ_API_KEY"):
         return "groq"
     return "gemini" if _has("GEMINI_API_KEY") else None
@@ -93,7 +107,35 @@ def call_tool(*, system, content, tool_name, description, schema, max_tokens=300
         return _claude(system, content, tool_name, description, schema, max_tokens, timeout)
     if provider == "groq":
         return _groq(system, content, description, schema, max_tokens, timeout, image)
-    return _gemini(system, content, description, schema, max_tokens, timeout)
+    deadline = time.monotonic() + getattr(settings, "AI_TOTAL_BUDGET", 75)
+    can_fall_back = image and _groq_vision_available()
+    gemini_deadline = deadline - GROQ_RESERVE if can_fall_back else deadline
+    try:
+        return _gemini(system, content, description, schema, max_tokens, timeout, gemini_deadline)
+    except AIError as exc:
+        if not can_fall_back:
+            raise
+        # Gemini is down or refusing: Groq's vision model reads receipts too (about 1.5 s). This
+        # includes a Gemini 400 (which Gemini also uses for a bad API key): the server still
+        # refuses a non-receipt, because read_receipt needs is_receipt to be true.
+        logger.warning("Gemini failed (%s), trying the Groq vision model", exc.upstream_status or "no status")
+        left = _remaining(deadline)
+        if left < MIN_SECONDS_FOR_ATTEMPT:
+            raise
+        cap = getattr(settings, "GROQ_VISION_MAX_TOKENS", 800)
+        return _groq(system, content, description, schema, min(max_tokens, cap), min(timeout, left), True)
+
+
+def _remaining(deadline):
+    return deadline - time.monotonic()
+
+
+def _groq_vision_available():
+    return (
+        bool(getattr(settings, "GEMINI_FALLBACK_TO_GROQ", True))
+        and _has("GROQ_API_KEY")
+        and _has("GROQ_VISION_MODEL")
+    )
 
 
 # ------------------------------------------------------------------ claude
@@ -102,7 +144,9 @@ def _claude(system, content, tool_name, description, schema, max_tokens, timeout
     try:
         import anthropic
 
-        client = anthropic.Anthropic(api_key=settings.ANTHROPIC_API_KEY, timeout=timeout)
+        # max_retries=0: the SDK would otherwise retry up to twice, tripling the wait past Gunicorn's
+        # timeout. The app has an on-phone fallback, so a quick failure is better.
+        client = anthropic.Anthropic(api_key=settings.ANTHROPIC_API_KEY, timeout=timeout, max_retries=0)
         resp = client.messages.create(
             model=settings.CLAUDE_MODEL,
             max_tokens=max_tokens,
@@ -180,7 +224,9 @@ def _post(who, url, headers, body, timeout):
     if resp.status_code != 200:
         # The error message explains quota / bad key / unknown model.
         logger.error("%s answered %s: %s", who, resp.status_code, _error_summary(resp))
-        raise AIError()
+        error = AIError()
+        error.upstream_status = resp.status_code
+        raise error
     try:
         return resp.json()
     except ValueError as exc:
@@ -218,7 +264,56 @@ def _groq(system, content, description, schema, max_tokens, timeout, image):
     return _parse_json(text, "Groq")
 
 
-def _gemini(system, content, description, schema, max_tokens, timeout):
+def _gemini(system, content, description, schema, max_tokens, timeout, deadline=None):
+    """Tries GEMINI_MODEL, then each model in GEMINI_FALLBACK_MODEL (comma separated).
+
+    A busy model answers 503 or 429, so the same model is tried again after
+    GEMINI_RETRY_DELAY seconds (GEMINI_ATTEMPTS tries in all) before moving on. A timeout is
+    not retried on the same model: that would double the wait. A rejected key or request
+    (400/401/403) is not retried at all: the next model would answer the same way and only use
+    up quota. Each attempt waits at most GEMINI_TIMEOUT seconds, and no attempt starts once
+    the overall `deadline` is nearly reached. Applies to text calls too when Gemini is the
+    only provider."""
+    models = []
+    fallbacks = str(getattr(settings, "GEMINI_FALLBACK_MODEL", "") or "").split(",")
+    for name in [settings.GEMINI_MODEL, *fallbacks]:
+        name = name.strip()
+        if name and name not in models:
+            models.append(name)
+    per_try = min(timeout, getattr(settings, "GEMINI_TIMEOUT", 25))
+    attempts = max(1, min(int(getattr(settings, "GEMINI_ATTEMPTS", 2)), 4))
+    delay = min(max(0.0, float(getattr(settings, "GEMINI_RETRY_DELAY", 1.5))), MAX_RETRY_DELAY)
+    error = AIError()
+    for i, model in enumerate(models):
+        for attempt in range(attempts):
+            left = _remaining(deadline) if deadline is not None else None
+            if left is not None and left < MIN_SECONDS_FOR_ATTEMPT:
+                logger.warning("Gemini: out of time (%.0f s left), giving up", left)
+                raise error
+            try:
+                return _gemini_once(
+                    model, system, content, description, schema, max_tokens,
+                    per_try if left is None else min(per_try, left),
+                )
+            except AIError as exc:
+                error = exc
+                if exc.upstream_status in NOT_WORTH_RETRYING:
+                    raise error
+                # Retry only if the pause plus a real attempt still fits in the budget.
+                fits = deadline is None or _remaining(deadline) - delay >= MIN_SECONDS_FOR_ATTEMPT
+                if exc.upstream_status in RETRY_STATUSES and attempt + 1 < attempts and fits:
+                    logger.warning(
+                        "Gemini model %s answered %s, trying it again in %.1f s", model, exc.upstream_status, delay
+                    )
+                    time.sleep(delay)
+                    continue
+                break  # a timeout or an unreadable answer: go to the next model
+        if i + 1 < len(models):
+            logger.warning("Gemini model %s failed, trying %s", model, models[i + 1])
+    raise error
+
+
+def _gemini_once(model, system, content, description, schema, max_tokens, timeout):
     if isinstance(content, str):
         parts = [{"text": content}]
     else:
@@ -239,7 +334,7 @@ def _gemini(system, content, description, schema, max_tokens, timeout):
         },
     }
     headers = {"x-goog-api-key": settings.GEMINI_API_KEY, "Content-Type": "application/json"}
-    url = GEMINI_URL.format(model=settings.GEMINI_MODEL)
+    url = GEMINI_URL.format(model=model)
     data = _post("Gemini", url, headers, body, timeout)
     if not isinstance(data, dict):
         raise AIError("AI returned no structured answer")

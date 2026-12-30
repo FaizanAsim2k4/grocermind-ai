@@ -48,7 +48,6 @@ class VoiceApplier {
       category: c.category,
       quantity: c.quantity ?? 1,
       unit: c.unit,
-      lowStockThreshold: 1,
     ));
   }
 

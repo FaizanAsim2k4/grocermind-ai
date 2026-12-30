@@ -18,8 +18,46 @@ enum ItemCategory {
 
 const itemUnits = ['pcs', 'kg', 'g', 'L', 'ml', 'pack', 'dozen'];
 
-String formatQty(double q) =>
-    q == q.roundToDouble() ? q.toInt().toString() : q.toStringAsFixed(1);
+/// Largest quantity the app accepts. Anything bigger is a typing mistake or garbled
+/// input (a huge double used to show as "9223372036854775807 pcs").
+const maxQuantity = 99999.0;
+
+/// Longest item name kept (counted in characters, so an emoji is one).
+const maxNameLength = 60;
+
+/// A usable quantity (finite, 0 to [maxQuantity], rounded to 3 decimals), or null
+/// when [q] is missing, NaN, infinite, negative or too big. For input checks.
+double? cleanQuantity(num? q) {
+  if (q == null) return null;
+  final v = q.toDouble();
+  if (!v.isFinite || v < 0 || v > maxQuantity) return null;
+  return (v * 1000).round() / 1000;
+}
+
+/// Always returns a safe quantity: bad values become 0, too big ones [maxQuantity].
+/// For stored data and the last line of defence before writing.
+double clampQuantity(num? q) {
+  if (q == null) return 0;
+  final v = q.toDouble();
+  if (v.isNaN || v < 0) return 0;
+  if (v > maxQuantity) return maxQuantity; // also catches +Infinity
+  return (v * 1000).round() / 1000;
+}
+
+/// Trims, collapses runs of spaces and cuts to [maxNameLength] characters.
+String cleanName(String s) {
+  final t = s.trim().replaceAll(RegExp(r'\s+'), ' ');
+  final runes = t.runes.toList();
+  if (runes.length <= maxNameLength) return t;
+  return String.fromCharCodes(runes.take(maxNameLength)).trim();
+}
+
+/// Shows up to 3 decimals without trailing zeros: 12, 1.5, 0.125. Never throws.
+String formatQty(double q) {
+  if (!q.isFinite || q.abs() < 0.0005) return '0';
+  final v = q.clamp(-maxQuantity, maxQuantity).toStringAsFixed(3);
+  return v.replaceFirst(RegExp(r'\.?0+$'), '');
+}
 
 String formatDate(DateTime d) =>
     '${d.day.toString().padLeft(2, '0')}/${d.month.toString().padLeft(2, '0')}/${d.year}';
@@ -31,7 +69,9 @@ class GroceryItem {
   final double quantity;
   final String unit;
   final DateTime? expiryDate;
-  final double lowStockThreshold;
+  /// The user's own "low at or below" value, or null to use [defaultLowStockFor]
+  /// the item's unit. Everything that asks "is it low?" goes through [isLowStock].
+  final double? lowStockThreshold;
 
   /// When the item was first stored (epoch milliseconds). Used for ordering.
   final int? createdAt;
@@ -42,7 +82,7 @@ class GroceryItem {
     required this.category,
     required this.quantity,
     required this.unit,
-    required this.lowStockThreshold,
+    this.lowStockThreshold,
     this.expiryDate,
     this.createdAt,
   });
@@ -54,7 +94,10 @@ class GroceryItem {
         'category': category.name,
         'quantity': quantity,
         'unit': unit,
-        'lowStockThreshold': lowStockThreshold,
+        // The user's own value (null = unit default). The old key is cleared so a
+        // typed 1 can be told apart from the 1 that older versions saved.
+        'lowStockAt': lowStockThreshold,
+        'lowStockThreshold': null,
         'expiryDate': expiryDate?.millisecondsSinceEpoch,
       };
 
@@ -62,21 +105,71 @@ class GroceryItem {
     final exp = m['expiryDate'];
     return GroceryItem(
       id: id,
-      name: (m['name'] ?? '') as String,
+      name: '${m['name'] ?? ''}',
       category: ItemCategory.values.firstWhere(
         (c) => c.name == m['category'],
         orElse: () => ItemCategory.other,
       ),
-      quantity: (m['quantity'] as num?)?.toDouble() ?? 0,
-      unit: (m['unit'] ?? 'pcs') as String,
-      lowStockThreshold: (m['lowStockThreshold'] as num?)?.toDouble() ?? 1,
+      quantity: clampQuantity(m['quantity'] is num ? m['quantity'] as num : null),
+      unit: itemUnits.contains('${m['unit']}') ? '${m['unit']}' : 'pcs',
+      lowStockThreshold: _storedThreshold(m),
       expiryDate:
           exp is num ? DateTime.fromMillisecondsSinceEpoch(exp.toInt()) : null,
       createdAt: (m['createdAt'] as num?)?.toInt(),
     );
   }
 
-  bool get isLowStock => quantity <= lowStockThreshold;
+  /// The value used for the check: the user's own, else the unit's default.
+  double get effectiveLowStockThreshold =>
+      lowStockThreshold ?? defaultLowStockFor(unit);
+
+  /// The one rule behind the "Low stock" label, the item colour, the home count
+  /// and the "running low" notification.
+  /// A copy that is safe to store: clean name, quantity and threshold within limits.
+  GroceryItem sanitized() => GroceryItem(
+        id: id,
+        name: cleanName(name),
+        category: category,
+        quantity: clampQuantity(quantity),
+        unit: itemUnits.contains(unit) ? unit : 'pcs',
+        lowStockThreshold:
+            lowStockThreshold == null ? null : clampQuantity(lowStockThreshold),
+        expiryDate: expiryDate,
+        createdAt: createdAt,
+      );
+
+  bool get isLowStock => quantity <= effectiveLowStockThreshold + 1e-9;
+
+  /// Default "low at or below" per unit: kg, L and dozen 0.5; g and ml 250;
+  /// pcs and pack 1.
+  static double defaultLowStockFor(String unit) {
+    switch (unit) {
+      case 'kg':
+      case 'L':
+      case 'dozen':
+        return 0.5;
+      case 'g':
+      case 'ml':
+        return 250;
+      default: // pcs, pack and anything unknown
+        return 1;
+    }
+  }
+
+  /// New saves keep the user's own value in `lowStockAt` (absent or null = not
+  /// set). Items saved by older versions only have `lowStockThreshold`, and those
+  /// versions always saved 1 without asking, so a stored 1 there is read as "not
+  /// set"; any other number was typed by the user and is kept.
+  static double? _storedThreshold(Map<String, dynamic> m) {
+    if (m.containsKey('lowStockAt')) {
+      final at = m['lowStockAt'];
+      return at is num && at.isFinite && at >= 0 ? clampQuantity(at) : null;
+    }
+    final raw = m['lowStockThreshold'];
+    if (raw is! num || !raw.isFinite || raw < 0) return null;
+    final v = clampQuantity(raw);
+    return v == 1 ? null : v;
+  }
 
   int? get daysToExpiry {
     final e = expiryDate;

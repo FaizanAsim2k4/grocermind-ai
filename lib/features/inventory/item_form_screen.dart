@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
@@ -19,7 +20,7 @@ class _ItemFormScreenState extends State<ItemFormScreen> {
   final _formKey = GlobalKey<FormState>();
   final _name = TextEditingController();
   final _qty = TextEditingController(text: '1');
-  final _threshold = TextEditingController(text: '1');
+  final _threshold = TextEditingController(); // empty = the unit's default
   ItemCategory _category = ItemCategory.other;
   String _unit = 'pcs';
   DateTime? _expiry;
@@ -36,7 +37,8 @@ class _ItemFormScreenState extends State<ItemFormScreen> {
         _existing = item;
         _name.text = item.name;
         _qty.text = formatQty(item.quantity);
-        _threshold.text = formatQty(item.lowStockThreshold);
+        final own = item.lowStockThreshold;
+        _threshold.text = own == null ? '' : _plain(own);
         _category = item.category;
         _unit = item.unit;
         _expiry = item.expiryDate;
@@ -52,12 +54,19 @@ class _ItemFormScreenState extends State<ItemFormScreen> {
     super.dispose();
   }
 
+  /// Up to 2 decimals without trailing zeros, so 0.25 is not shown as 0.3.
+  String _plain(double v) => v
+      .toStringAsFixed(2)
+      .replaceFirst(RegExp(r'0+$'), '')
+      .replaceFirst(RegExp(r'\.$'), '');
+
   double? _num(String s) => double.tryParse(s.trim().replaceAll(',', '.'));
 
   String? _validateNumber(String? v, String field) {
     final n = _num(v ?? '');
-    if (n == null) return 'Enter a number for $field.';
+    if (n == null || !n.isFinite) return 'Enter a number for $field.';
     if (n < 0) return '$field cannot be negative.';
+    if (n > maxQuantity) return '$field cannot be more than ${maxQuantity.toInt()}.';
     return null;
   }
 
@@ -77,11 +86,12 @@ class _ItemFormScreenState extends State<ItemFormScreen> {
     final svc = context.read<InventoryService>();
     final item = GroceryItem(
       id: _existing?.id ?? svc.newId(),
-      name: _name.text.trim(),
+      name: cleanName(_name.text),
       category: _category,
-      quantity: _num(_qty.text)!,
+      quantity: clampQuantity(_num(_qty.text)),
       unit: _unit,
-      lowStockThreshold: _num(_threshold.text)!,
+      lowStockThreshold:
+          _threshold.text.trim().isEmpty ? null : _num(_threshold.text),
       expiryDate: _expiry,
     );
     _isEdit ? svc.update(item) : svc.add(item);
@@ -102,11 +112,12 @@ class _ItemFormScreenState extends State<ItemFormScreen> {
                 controller: _name,
                 textCapitalization: TextCapitalization.sentences,
                 textInputAction: TextInputAction.next,
+                inputFormatters: [LengthLimitingTextInputFormatter(maxNameLength)],
                 decoration: const InputDecoration(
                   labelText: 'Item name',
                   prefixIcon: Icon(Icons.label_outline),
                 ),
-                validator: (v) => (v == null || v.trim().isEmpty)
+                validator: (v) => (v == null || cleanName(v).isEmpty)
                     ? 'Enter the item name.'
                     : null,
               ),
@@ -150,13 +161,16 @@ class _ItemFormScreenState extends State<ItemFormScreen> {
                 controller: _threshold,
                 keyboardType:
                     const TextInputType.numberWithOptions(decimal: true),
-                decoration: const InputDecoration(
-                  labelText: 'Low-stock alert at or below',
-                  helperText:
-                      'You will be warned when the quantity drops to this.',
-                  prefixIcon: Icon(Icons.notifications_active_outlined),
+                decoration: InputDecoration(
+                  labelText: 'Low-stock alert at or below (optional)',
+                  helperText: 'Leave empty to use the usual level for the '
+                      'unit: ${formatQty(GroceryItem.defaultLowStockFor(_unit))} '
+                      '$_unit.',
+                  prefixIcon: const Icon(Icons.notifications_active_outlined),
                 ),
-                validator: (v) => _validateNumber(v, 'threshold'),
+                validator: (v) => (v == null || v.trim().isEmpty)
+                    ? null
+                    : _validateNumber(v, 'threshold'),
               ),
               const SizedBox(height: 16),
               InkWell(

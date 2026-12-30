@@ -26,7 +26,14 @@ class AuthService extends ChangeNotifier {
     _listen();
   }
 
-  final FirebaseAuth _auth = FirebaseAuth.instance;
+  /// For widget tests: signed in as [user] (or signed out), without Firebase.
+  @visibleForTesting
+  AuthService.forTest(AppUser? user)
+      : _user = user,
+        _gotFirstEvent = true,
+        _splashDone = true;
+
+  FirebaseAuth get _auth => FirebaseAuth.instance;
   StreamSubscription<User?>? _sub;
 
   AppUser? _user;

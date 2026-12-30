@@ -162,12 +162,17 @@ class VoiceCommandParser {
   static ParseResult parse(String input) {
     final text = _normalize(input);
     if (text.isEmpty) return const ParseResult([], []);
+    // A minus sign in front of a number ("add -5 kg") is not a command: the sign would
+    // otherwise be dropped and the amount read as +5.
+    if (RegExp(r'(?<![\w.])-\s*\d').hasMatch(input)) {
+      return ParseResult(const [], [input.trim()]);
+    }
 
     final commands = <ParsedCommand>[];
     final skipped = <String>[];
     VoiceAction? current;
 
-    for (final raw in text.split(RegExp(r'\s+(?:and|plus|then)\s+'))) {
+    for (final raw in text.split(RegExp(r'\s+(?:and|plus|then|aur)\s+'))) {
       final clause = _stripFillers(raw);
       if (clause.isEmpty) continue;
 
@@ -229,7 +234,7 @@ class VoiceCommandParser {
       final name = _cleanName(
           parts[0].replaceFirst(RegExp(r'\s+(?:quantity|amount|stock)$'), ''));
       final q = _takeQuantity(parts[1]);
-      if (name == null || q.qty == null) return null;
+      if (name == null || cleanQuantity(q.qty) == null) return null;
       return ParsedCommand(
         action: action,
         name: name,
@@ -243,11 +248,16 @@ class VoiceCommandParser {
     final q = _takeQuantity(b);
     final name = _cleanName(q.rest);
     if (name == null) return null;
+    // Adding or removing 0, a negative or an absurd amount is not a real command.
+    final amount = q.qty;
+    if (amount != null && (!amount.isFinite || amount <= 0 || amount > maxQuantity)) {
+      return null;
+    }
 
     return ParsedCommand(
       action: action,
       name: name,
-      quantity: action == VoiceAction.add ? (q.qty ?? 1) : q.qty,
+      quantity: action == VoiceAction.add ? (cleanQuantity(q.qty) ?? 1) : cleanQuantity(q.qty),
       unit: q.unit,
       unitGiven: q.unitGiven,
       category: _guessCategory(name),
@@ -295,7 +305,9 @@ class VoiceCommandParser {
         raw.trim().replaceFirst(RegExp(r'^(?:the|some|my|our)\s+'), '').trim();
     if (n.isEmpty || RegExp(r'\d').hasMatch(n)) return null;
     if (n.split(RegExp(r'\s+')).length > 5) return null;
-    return n[0].toUpperCase() + n.substring(1);
+    final clean = cleanName(n);
+    if (clean.isEmpty) return null;
+    return clean[0].toUpperCase() + clean.substring(1);
   }
 
   /// Best-guess category for an item name (also used by the receipt parser).

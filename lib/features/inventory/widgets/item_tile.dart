@@ -60,11 +60,20 @@ class ItemTile extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 8),
-              Text('${formatQty(item.quantity)} ${item.unit}',
-                  style: const TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w700,
-                      color: AppColors.ink)),
+              // At most a third of the row, so a big number with a large font wraps
+              // instead of pushing the name off the screen.
+              ConstrainedBox(
+                constraints: BoxConstraints(
+                    maxWidth: MediaQuery.sizeOf(context).width * 0.33),
+                child: Text('${formatQty(item.quantity)} ${item.unit}',
+                    textAlign: TextAlign.end,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.ink)),
+              ),
             ],
           ),
         ),
