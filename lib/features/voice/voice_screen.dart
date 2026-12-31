@@ -8,6 +8,7 @@ import 'package:speech_to_text/speech_to_text.dart';
 import '../../core/services/inventory_service.dart';
 import '../../core/services/voice_history_service.dart';
 import '../../core/theme/app_theme.dart';
+import '../../models/grocery_item.dart';
 import 'voice_applier.dart';
 import 'voice_parser.dart';
 
@@ -143,9 +144,13 @@ class _VoiceScreenState extends State<VoiceScreen> {
 
     final inv = context.read<InventoryService>();
     final result = VoiceCommandParser.parse(text);
-    final lines = result.commands
-        .map((c) => _Line(c, VoiceApplier.problemFor(inv, c)))
-        .toList();
+    // Each line is checked in order, so a sentence that adds more new items than there are free
+    // pantry slots marks the extra ones with the reason.
+    final problems = VoiceApplier.problemsFor(inv, result.commands);
+    final lines = [
+      for (var i = 0; i < result.commands.length; i++)
+        _Line(result.commands[i], problems[i]),
+    ];
 
     if (lines.isEmpty) {
       // TC-11: unrecognised speech changes nothing and shows an error.
@@ -177,17 +182,25 @@ class _VoiceScreenState extends State<VoiceScreen> {
     final messenger = ScaffoldMessenger.of(context);
     final ok = _lines.where((l) => l.problem == null).toList();
 
+    var full = 0, capped = 0;
     for (final l in ok) {
-      VoiceApplier.apply(inv, l.command);
+      final r = VoiceApplier.apply(inv, l.command);
+      if (r.pantryFull) full++;
+      if (r.capped) capped++;
     }
+    final applied = ok.length - full;
     history.add(VoiceRecord(
       text: _transcript,
       summaries: ok.map((l) => l.command.summary).toList(),
-      success: ok.isNotEmpty,
+      success: applied > 0,
       time: DateTime.now(),
     ));
     messenger.showSnackBar(SnackBar(
-      content: Text(ok.length == 1 ? '1 change applied' : '${ok.length} changes applied'),
+      content: Text([
+        applied == 1 ? '1 change applied' : '$applied changes applied',
+        if (full > 0) pantryFullMessage,
+        if (capped > 0) 'Some quantities were limited to the most one item can hold.',
+      ].join(' ')),
     ));
     context.pop();
   }

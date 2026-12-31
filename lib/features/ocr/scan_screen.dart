@@ -15,6 +15,7 @@ import '../../core/theme/app_theme.dart';
 import '../../models/grocery_item.dart';
 import '../voice/voice_applier.dart';
 import '../voice/voice_parser.dart';
+import 'receipt_import.dart';
 import 'receipt_parser.dart';
 
 enum _Phase { idle, processing, review, error, typing }
@@ -93,8 +94,20 @@ class _ScanScreenState extends State<ScanScreen> {
     }
   }
 
-  void _handleText(String text) =>
-      _handleItems(ReceiptParser.parse(text), text);
+  void _handleText(String text) {
+    // The phone reader cannot tell a grocery receipt from a restaurant or utility bill by
+    // itself, so a bill that is clearly something else is refused here, as the server does.
+    if (ReceiptParser.looksNotGrocery(text)) {
+      context.read<ScanHistoryService>().add(ScanRecord(
+            itemsExtracted: 0,
+            success: false,
+            time: DateTime.now(),
+          ));
+      _fail(ReceiptParser.notGroceryMessage);
+      return;
+    }
+    _handleItems(ReceiptParser.parse(text), text);
+  }
 
   void _handleItems(List<ScannedItem> items, String text) {
     context.read<ScanHistoryService>().add(ScanRecord(
@@ -174,23 +187,11 @@ class _ScanScreenState extends State<ScanScreen> {
     final messenger = ScaffoldMessenger.of(context);
     final chosen = _items.where((i) => i.include).toList();
 
-    for (final i in chosen) {
-      VoiceApplier.apply(
-        inv,
-        ParsedCommand(
-          action: VoiceAction.add,
-          name: i.name,
-          quantity: i.quantity,
-          unit: i.unit,
-          unitGiven: i.unit != 'pcs',
-          category: i.category,
-        ),
-      );
-    }
+    // Add as many as fit; the ones that do not are counted and named in the message.
+    final result = importScannedItems(inv, chosen);
     messenger.showSnackBar(SnackBar(
-      content: Text(chosen.length == 1
-          ? '1 item added to your pantry'
-          : '${chosen.length} items added to your pantry'),
+      content: Text(receiptSavedMessage(
+          added: result.added, leftOut: result.leftOut, capped: result.capped)),
     ));
     context.pop();
   }
@@ -403,8 +404,30 @@ class _ScanScreenState extends State<ScanScreen> {
     );
   }
 
+  /// How many ticked items need a new pantry slot (the others add to an item already there).
+  int _newSlotsNeeded() {
+    final inv = context.read<InventoryService>();
+    final planned = <String>{};
+    return _items
+        .where((i) => i.include)
+        .where((i) => VoiceApplier.needsNewSlot(
+            inv,
+            planned: planned,
+            ParsedCommand(
+              action: VoiceAction.add,
+              name: i.name,
+              quantity: i.quantity,
+              unit: i.unit,
+              unitGiven: i.unit != 'pcs',
+              category: i.category,
+            )))
+        .length;
+  }
+
   Widget _buildReview() {
     final selected = _items.where((i) => i.include).length;
+    final free = context.watch<InventoryService>().freeSlots;
+    final needed = _newSlotsNeeded();
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -442,6 +465,23 @@ class _ScanScreenState extends State<ScanScreen> {
           ],
         ),
         const SizedBox(height: 12),
+        if (needed > free)
+          Container(
+            margin: const EdgeInsets.only(bottom: 12),
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: const Color(0xFFFFF3E0),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Text(
+              free == 0
+                  ? pantryFullMessage
+                  : 'Your pantry has room for $free more '
+                      '${free == 1 ? 'item' : 'items'}, so the last ${needed - free} '
+                      'will be left out. Untick or remove items to choose which.',
+              style: Theme.of(context).textTheme.bodyMedium,
+            ),
+          ),
         Expanded(
           child: ListView(
             children: [
@@ -593,16 +633,19 @@ class _ItemEditorState extends State<_ItemEditor> {
 
   void _done() {
     final name = cleanName(_name.text);
-    final qty = cleanQuantity(double.tryParse(_qty.text.trim().replaceAll(',', '.')));
+    final typed = double.tryParse(_qty.text.trim().replaceAll(',', '.'));
     if (name.isEmpty) {
       setState(() => _error = 'Enter the item name.');
       return;
     }
-    if (qty == null || qty <= 0) {
-      setState(() => _error =
-          'Enter a quantity above zero and up to ${maxQuantity.toInt()}.');
+    final problem = quantityError(typed, _unit,
+        allowZero: false,
+        original: widget.item?.unit == _unit ? widget.item?.quantity : null);
+    if (problem != null || typed == null) {
+      setState(() => _error = problem ?? 'Enter a quantity.');
       return;
     }
+    final qty = clampQuantity(typed);
     Navigator.of(context).pop(ScannedItem(
       id: widget.item?.id ?? '',
       name: name,

@@ -127,8 +127,12 @@ class MealPlanEngine {
 
   // ------------------------------------------------------------- helpers
 
-  List<GroceryItem> _usable(List<GroceryItem> inv) =>
-      inv.where((i) => i.quantity > 0 && !i.isExpired).toList();
+  /// Pantry items a recipe may use. Cooked food (biryani, karahi, leftovers) is a finished dish,
+  /// never an ingredient, whatever its name; prepared-dish names are also skipped when matching.
+  List<GroceryItem> _usable(List<GroceryItem> inv) => inv
+      .where((i) =>
+          i.quantity > 0 && !i.isExpired && i.category != ItemCategory.cooked)
+      .toList();
 
   List<Recipe> _pool(Diet diet) => MealRecipes.all
       .where((r) => diet == Diet.everything || r.vegetarian)

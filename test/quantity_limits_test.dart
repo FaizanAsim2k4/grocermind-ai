@@ -36,7 +36,7 @@ void main() {
     test('stored junk is capped or zeroed when loaded', () {
       for (final bad in [9223372036854775807, 1e30, 100000, double.infinity]) {
         final i = GroceryItem.fromMap('i', {'name': 'Rice', 'quantity': bad, 'unit': 'pcs'});
-        expect(i.quantity, maxQuantity, reason: '$bad');
+        expect(i.quantity, maxStoredQuantity, reason: '$bad');
       }
       for (final bad in [double.nan, -5, 'abc', null, true]) {
         final i = GroceryItem.fromMap('i', {'name': 'Rice', 'quantity': bad, 'unit': 'pcs'});
@@ -56,8 +56,8 @@ void main() {
     test('sanitized() is what gets written', () {
       final s = item('  Rice   long  ', 1e30, threshold: 1e20).sanitized();
       expect(s.name, 'Rice long');
-      expect(s.quantity, maxQuantity);
-      expect(s.lowStockThreshold, maxQuantity);
+      expect(s.quantity, maxStoredQuantity);
+      expect(s.lowStockThreshold, maxStoredQuantity);
       expect(item('X', -3).sanitized().quantity, 0);
       expect(item('X', double.nan).sanitized().quantity, 0);
       expect(item('X', 1.23456).sanitized().quantity, 1.235);
@@ -67,20 +67,23 @@ void main() {
 
   test('stored thresholds are clamped on load', () {
     final i = GroceryItem.fromMap('i', {'name': 'A', 'quantity': 1, 'unit': 'pcs', 'lowStockAt': 1e30});
-    expect(i.lowStockThreshold, maxQuantity);
+    expect(i.lowStockThreshold, maxStoredQuantity);
   });
 
   group('cleanQuantity', () {
     test('accepts normal values and rounds to 3 decimals', () {
-      expect(cleanQuantity(0), 0);
-      expect(cleanQuantity(2.5), 2.5);
-      expect(cleanQuantity(1.23456), 1.235);
-      expect(cleanQuantity(99999), 99999);
+      expect(cleanQuantity(0, 'pcs'), 0);
+      expect(cleanQuantity(2.5, 'kg'), 2.5);
+      expect(cleanQuantity(1.23456, 'L'), 1.235);
+      expect(cleanQuantity(50, 'pcs'), 50);
+      expect(cleanQuantity(500, 'g'), 500);
+      expect(cleanQuantity(50000, 'ml'), 50000);
     });
     test('rejects bad values', () {
-      for (final bad in [null, -1, 99999.5, 100000, double.nan, double.infinity, 1e30]) {
-        expect(cleanQuantity(bad), isNull, reason: '$bad');
+      for (final bad in [null, -1, 50.5, 99999.5, 100000, double.nan, double.infinity, 1e30]) {
+        expect(cleanQuantity(bad, 'kg'), isNull, reason: '$bad');
       }
+      expect(cleanQuantity(50001, 'g'), isNull);
     });
   });
 
@@ -109,13 +112,20 @@ void main() {
       expect(eggs.unit, 'dozen');
       expect(eggs.quantity, 1);
       expect(p('remove milk').commands.single.action, VoiceAction.remove);
-      expect(p('add 99999 kg rice').commands.single.quantity, 99999);
+      expect(p('add 50 kg rice').commands.single.quantity, 50);
     });
 
-    test('huge, infinite, scientific, zero and negative amounts are not commands', () {
+    test('an amount over the limit is kept so the review screen can say why', () {
+      for (final s in ['add 99999 kg rice', 'add 51 pcs eggs', 'add 100000 kg rice']) {
+        final c = p(s).commands.single;
+        expect(c.quantity, greaterThan(maxQuantityFor(c.unit)), reason: s);
+      }
+    });
+
+    test('junk, infinite, scientific, zero and negative amounts are not commands', () {
       for (final s in [
-        'add 99999999999999999999 pcs rice', 'add ${'9' * 400} kg rice', 'add 100000 kg rice',
-        'add 0 kg sugar', 'add -5 kg sugar', 'add 1e30 kg sugar', 'remove 5000000 kg milk',
+        'add 99999999999999999999 pcs rice', 'add ${'9' * 400} kg rice',
+        'add 0 kg sugar', 'add -5 kg sugar', 'add 1e30 kg sugar', 'remove 50000000000 kg milk',
         'update milk to ${'9' * 400}',
       ]) {
         expect(p(s).commands, isEmpty, reason: s);
@@ -199,7 +209,7 @@ void main() {
       });
       expect(items.length, 4);
       expect(items[0].name, 'Rice');
-      expect(items[0].quantity, 1); // absurd -> default 1
+      expect(items[0].quantity, 1); // over the limit -> default 1
       expect(items[1].quantity, 1);
       expect(items[2].quantity, 1.235);
       expect(items[2].unit, 'pcs');

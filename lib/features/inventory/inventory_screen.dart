@@ -182,7 +182,11 @@ class _InventoryScreenState extends State<InventoryScreen> {
                 content: Text('${item.name} deleted'),
                 action: SnackBarAction(
                   label: 'Undo',
-                  onPressed: () => service.restore(item, pos),
+                  onPressed: () {
+                    if (!service.restore(item, pos)) {
+                      messenger.showSnackBar(SnackBar(content: Text(pantryFullMessage)));
+                    }
+                  },
                 ),
               ),
             );

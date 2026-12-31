@@ -122,6 +122,27 @@ class VoiceCommandParser {
       r'\s+(?:to|from|in|into)\s+(?:(?:the|my|our)\s+)?'
       r'(?:inventory|pantry|list|stock|kitchen|fridge)$');
 
+  /// Words that make a name a cooked dish. Checked before everything else, so "chicken karahi"
+  /// is cooked food and not meat; the exceptions below are ingredients with the same word in them.
+  static const _cookedWords = {
+    'biryani', 'biriyani', 'pulao', 'pilau', 'karahi', 'kadhai', 'curry', 'haleem',
+    'nihari', 'korma', 'qorma', 'salan', 'kofta', 'khichdi', 'khichri', 'handi', 'cooked',
+    'leftover', 'leftovers',
+  };
+
+  /// "Daal" alone is the cooked dish, but lentils are also sold raw by the kilo: a lentil type
+  /// ("masoor daal"), or a weight unit, makes it the raw ingredient (Pantry), not Cooked food.
+  static const _daalWords = {'daal', 'dhal'};
+  static const _rawLentilWords = {
+    'masoor', 'moong', 'mung', 'chana', 'mash', 'arhar', 'toor', 'tur', 'urad', 'lentil', 'lentils',
+    'raw', 'dry', 'dried', 'split',
+  };
+  static const _notCookedWords = {
+    'powder', 'leaves', 'leaf', 'paste', 'masala', 'mix', 'sauce', 'spice', 'spices', 'seasoning',
+    'cube', 'cubes', 'ready', 'instant', 'tin', 'tinned', 'canned', 'raw', 'uncooked',
+    'noodle', 'noodles', 'cup',
+  };
+
   static const Map<ItemCategory, List<String>> _keywords = {
     ItemCategory.dairy: [
       'milk', 'cheese', 'yogurt', 'yoghurt', 'butter', 'cream', 'egg', 'eggs',
@@ -142,7 +163,7 @@ class VoiceCommandParser {
       'bread', 'bun', 'buns', 'cake', 'roti', 'naan', 'toast', 'rusk'
     ],
     ItemCategory.pantry: [
-      'rice', 'sugar', 'flour', 'salt', 'oil', 'lentil', 'lentils', 'dal',
+      'rice', 'sugar', 'flour', 'salt', 'oil', 'lentil', 'lentils', 'dal', 'daal', 'dhal',
       'pasta', 'spice', 'spices', 'atta', 'noodles', 'beans', 'cereal',
       'honey', 'jam', 'sauce', 'ketchup'
     ],
@@ -234,35 +255,46 @@ class VoiceCommandParser {
       final name = _cleanName(
           parts[0].replaceFirst(RegExp(r'\s+(?:quantity|amount|stock)$'), ''));
       final q = _takeQuantity(parts[1]);
-      if (name == null || cleanQuantity(q.qty) == null) return null;
+      final target = q.qty;
+      if (name == null || target == null || !target.isFinite || target > _junkAmount) {
+        return null;
+      }
+      // Over the per-item limit is not dropped here: the review screen shows it with the
+      // reason ("Quantity can be at most 50 kg.") and it is not applied.
       return ParsedCommand(
         action: action,
         name: name,
-        quantity: q.qty,
+        quantity: _round3(target),
         unit: q.unit,
         unitGiven: q.unitGiven,
-        category: _guessCategory(name),
+        category: _guessCategory(name, unit: q.unitGiven ? q.unit : null),
       );
     }
 
     final q = _takeQuantity(b);
     final name = _cleanName(q.rest);
     if (name == null) return null;
-    // Adding or removing 0, a negative or an absurd amount is not a real command.
+    // Adding or removing 0, a negative or an absurd amount is not a real command. An amount over
+    // the per-item limit is kept and flagged on the review screen instead (so the user is told).
     final amount = q.qty;
-    if (amount != null && (!amount.isFinite || amount <= 0 || amount > maxQuantity)) {
+    if (amount != null && (!amount.isFinite || amount <= 0 || amount > _junkAmount)) {
       return null;
     }
 
     return ParsedCommand(
       action: action,
       name: name,
-      quantity: action == VoiceAction.add ? (cleanQuantity(q.qty) ?? 1) : cleanQuantity(q.qty),
+      quantity: action == VoiceAction.add ? (_round3(amount) ?? 1) : _round3(amount),
       unit: q.unit,
       unitGiven: q.unitGiven,
-      category: _guessCategory(name),
+      category: _guessCategory(name, unit: q.unitGiven ? q.unit : null),
     );
   }
+
+  /// Bigger than this is noise (speech recognition garbage), not a command to warn about.
+  static const double _junkAmount = 1e9;
+
+  static double? _round3(double? v) => v == null ? null : (v * 1000).round() / 1000;
 
   static _Qty _takeQuantity(String s) {
     var rest = s.trim();
@@ -311,10 +343,21 @@ class VoiceCommandParser {
   }
 
   /// Best-guess category for an item name (also used by the receipt parser).
-  static ItemCategory guessCategory(String name) => _guessCategory(name);
+  /// [unit] (when known) tells a dish from an ingredient: "Daal 1 kg" is raw lentils.
+  static ItemCategory guessCategory(String name, {String? unit}) =>
+      _guessCategory(name, unit: unit);
 
-  static ItemCategory _guessCategory(String name) {
+  static ItemCategory _guessCategory(String name, {String? unit}) {
     final words = name.toLowerCase().split(' ');
+    if (!words.any(_notCookedWords.contains)) {
+      if (words.any(_cookedWords.contains)) return ItemCategory.cooked;
+      final weighed = unit == 'kg' || unit == 'g';
+      if (words.any(_daalWords.contains) &&
+          !weighed &&
+          !words.any(_rawLentilWords.contains)) {
+        return ItemCategory.cooked;
+      }
+    }
     for (final entry in _keywords.entries) {
       for (final w in words) {
         final singular = w.endsWith('s') ? w.substring(0, w.length - 1) : w;

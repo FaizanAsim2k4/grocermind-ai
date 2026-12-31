@@ -123,7 +123,7 @@ class _PredictionsScreenState extends State<PredictionsScreen> {
   void _bought(Prediction p) {
     final inv = context.read<InventoryService>();
     final messenger = ScaffoldMessenger.of(context);
-    VoiceApplier.apply(
+    final result = VoiceApplier.apply(
       inv,
       ParsedCommand(
         action: VoiceAction.add,
@@ -135,7 +135,11 @@ class _PredictionsScreenState extends State<PredictionsScreen> {
       ),
     );
     messenger.showSnackBar(SnackBar(
-      content: Text('Added ${formatQty(p.toBuy)} ${p.unit} of ${p.name}'),
+      content: Text(result.pantryFull
+          ? pantryFullMessage
+          : result.capped
+              ? '${p.name} is now at the most one item can hold.'
+              : 'Added ${formatQty(p.toBuy)} ${p.unit} of ${p.name}'),
     ));
     _generate(); // the item is now stocked, so the list updates
   }

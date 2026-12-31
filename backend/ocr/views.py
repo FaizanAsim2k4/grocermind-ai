@@ -27,7 +27,13 @@ class ScanView(APIView):
 
         b64 = receipt.prepare_image(upload)
         categories = list(Category.objects.values_list("category_name", flat=True)) or ["Other"]
-        items = receipt.read_receipt(b64, categories)
+        try:
+            items = receipt.read_receipt(b64, categories)
+        except receipt.NotAGroceryReceipt:
+            InvoiceScan.objects.create(group=group, user=request.user, status="failed")
+            return Response(
+                {"error": receipt.NOT_GROCERY_MESSAGE, "code": receipt.NOT_GROCERY_CODE}, status=422
+            )
 
         if not items:  # TC-13
             InvoiceScan.objects.create(group=group, user=request.user, status="failed")

@@ -46,7 +46,12 @@ class RemoteAi {
         ],
         'inventory': [
           for (final i in inventory)
-            {'name': i.name, 'unit': i.unit, 'quantity': i.quantity},
+            {
+              'name': i.name,
+              'category': i.category.label,
+              'unit': i.unit,
+              'quantity': i.quantity,
+            },
         ],
         'guests': guests,
         'household_size': householdSize,
@@ -140,9 +145,12 @@ class RemoteAi {
     try {
       final data = await _api.postJson('/api/ai/meal-plan', {
         'inventory': [
-          for (final i in inventory.where((i) => i.quantity > 0))
+          // Cooked food is a finished dish, not an ingredient: it is not sent for planning.
+          for (final i in inventory
+              .where((i) => i.quantity > 0 && i.category != ItemCategory.cooked))
             {
               'name': i.name,
+              'category': i.category.label,
               'unit': i.unit,
               'quantity': i.quantity,
               if (i.daysToExpiry != null) 'expires_in_days': i.daysToExpiry,
@@ -224,12 +232,14 @@ class RemoteAi {
       final name = cleanName('${r['name'] ?? ''}');
       if (name.isEmpty) continue;
       final qty = r['quantity'];
-      final unit = '${r['unit'] ?? ''}';
+      final raw = '${r['unit'] ?? ''}';
+      final unit = itemUnits.contains(raw) ? raw : 'pcs';
       out.add(ScannedItem(
         id: 'ai_${out.length}',
         name: name,
-        quantity: (qty is num && qty > 0 ? cleanQuantity(qty) : null) ?? 1,
-        unit: itemUnits.contains(unit) ? unit : 'pcs',
+        // Over the per-unit limit (50, or 50000 for g and ml) is a misread: 1, as on the server.
+        quantity: qty is num && qty > 0 ? (cleanQuantity(qty, unit) ?? 1) : 1,
+        unit: unit,
         category: ItemCategory.values.firstWhere(
           (c) => c.label == r['category'],
           orElse: () => ItemCategory.other,
