@@ -123,7 +123,7 @@ class _PredictionsScreenState extends State<PredictionsScreen> {
   void _bought(Prediction p) {
     final inv = context.read<InventoryService>();
     final messenger = ScaffoldMessenger.of(context);
-    VoiceApplier.apply(
+    final result = VoiceApplier.apply(
       inv,
       ParsedCommand(
         action: VoiceAction.add,
@@ -135,17 +135,13 @@ class _PredictionsScreenState extends State<PredictionsScreen> {
       ),
     );
     messenger.showSnackBar(SnackBar(
-      content: Text('Added ${formatQty(p.toBuy)} ${p.unit} of ${p.name}'),
+      content: Text(result.pantryFull
+          ? pantryFullMessage
+          : result.capped
+              ? '${p.name} is now at the most one item can hold.'
+              : 'Added ${formatQty(p.toBuy)} ${p.unit} of ${p.name}'),
     ));
     _generate(); // the item is now stocked, so the list updates
-  }
-
-  Future<void> _loadDemo() async {
-    final messenger = ScaffoldMessenger.of(context);
-    await context.read<ConsumptionService>().addSampleHistory();
-    messenger.showSnackBar(
-      const SnackBar(content: Text('Demo usage history added.')),
-    );
   }
 
   @override
@@ -200,8 +196,9 @@ class _PredictionsScreenState extends State<PredictionsScreen> {
         const SizedBox(height: 12),
         Text(
           usage.events.isEmpty
-              ? 'No usage recorded yet.'
-              : '${usage.events.length} usage records so far.',
+              ? 'No usage recorded yet. Predictions use only your own usage: it is recorded '
+                  'when you lower an item\'s quantity or say "use 2 eggs".'
+              : '${usage.events.length} usage ${usage.events.length == 1 ? 'record' : 'records'} so far.',
           textAlign: TextAlign.center,
           style: Theme.of(context).textTheme.bodyMedium,
         ),
@@ -218,11 +215,6 @@ class _PredictionsScreenState extends State<PredictionsScreen> {
                 )
               : const Icon(Icons.auto_graph),
           label: Text(_busy ? 'Working it out...' : 'Generate predictions'),
-        ),
-        const SizedBox(height: 8),
-        TextButton(
-          onPressed: _loadDemo,
-          child: const Text('Load demo usage history'),
         ),
       ],
     );
@@ -255,15 +247,11 @@ class _PredictionsScreenState extends State<PredictionsScreen> {
               textAlign: TextAlign.center,
               style: Theme.of(context).textTheme.bodyMedium),
         const SizedBox(height: 6),
-        Text(
-          'Keep updating your pantry for about a week, or load demo history '
-          'to see how predictions look.',
-          textAlign: TextAlign.center,
-          style: Theme.of(context).textTheme.bodyMedium,
-        ),
+        Text(insufficientDataHelp,
+            textAlign: TextAlign.center,
+            style: Theme.of(context).textTheme.bodyMedium),
         const SizedBox(height: 24),
-        FilledButton(onPressed: _loadDemo, child: const Text('Load demo history')),
-        TextButton(onPressed: _generate, child: const Text('Check again')),
+        FilledButton(onPressed: _busy ? null : _generate, child: const Text('Check again')),
       ],
     );
   }

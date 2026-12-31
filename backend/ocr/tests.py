@@ -17,7 +17,7 @@ def png(size=(300, 500)):
     return SimpleUploadedFile("r.png", buf.getvalue(), content_type="image/png")
 
 
-GOOD = {"is_receipt": True, "items": [
+GOOD = {"receipt_type": "grocery", "items": [
     {"name": "Milk", "quantity": 2, "unit": "litres", "category": "dairy"},
     {"name": "Bananas", "quantity": 1.5, "unit": "kg", "category": "Produce"},
     {"name": "Mystery", "quantity": -3, "unit": "bags", "category": "Space"},
@@ -59,14 +59,14 @@ class ScanTests(ApiTestCase):
         self.assertEqual(InvoiceScan.objects.get().status, "success")
 
     def test_tc13_not_a_receipt(self):
-        with mock.patch("ai.service.call_tool", return_value={"is_receipt": False, "items": []}):
+        with mock.patch("ai.service.call_tool", return_value={"receipt_type": "unreadable", "items": []}):
             r = self.scan()
         self.assertEqual(r.status_code, 422)
         self.assertIn("OCR Failed", r.json()["error"])
         self.assertEqual(InvoiceScan.objects.get().status, "failed")
 
     def test_receipt_with_no_items_fails(self):
-        with mock.patch("ai.service.call_tool", return_value={"is_receipt": True, "items": []}):
+        with mock.patch("ai.service.call_tool", return_value={"receipt_type": "grocery", "items": []}):
             self.assertEqual(self.scan().status_code, 422)
 
     def test_text_file_is_not_an_image(self):

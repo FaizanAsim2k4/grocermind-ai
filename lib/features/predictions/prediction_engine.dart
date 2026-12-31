@@ -78,6 +78,13 @@ abstract class PredictionEngine {
   });
 }
 
+/// Shown under "Not enough data yet". The hard minimum is [MovingAveragePredictionEngine.minEvents]
+/// records over [MovingAveragePredictionEngine.minHistoryDays] days; accuracy needs about four weeks.
+const String insufficientDataHelp =
+    'Predictions use only your own usage. They need at least ${MovingAveragePredictionEngine.minEvents} '
+    'usage records spread over ${MovingAveragePredictionEngine.minHistoryDays} days, and become more '
+    'accurate after about 4 weeks (28 days) of normal use. Keep updating your pantry and check again later.';
+
 /// Extra demand from guests: 2 guests in a household of 4 means 1.5x.
 double guestFactor(int guests, int householdSize) =>
     1 + math.max(0, guests) / math.max(1, householdSize);
@@ -119,11 +126,15 @@ class MovingAveragePredictionEngine implements PredictionEngine {
     for (final e in events) {
       groups.putIfAbsent(_key(e.name), () => []).add(e);
     }
-    final stock = {for (final i in inventory) _key(i.name): i};
+    // All pantry rows of one item (the same name can be there twice, in different units).
+    final stock = <String, List<GroceryItem>>{};
+    for (final i in inventory) {
+      stock.putIfAbsent(_key(i.name), () => []).add(i);
+    }
 
     final out = <Prediction>[];
     for (final g in groups.values) {
-      final p = _forecast(g, stock[_key(g.first.name)], t, factor);
+      final p = _forecast(g, stock[_key(g.first.name)] ?? const [], t, factor);
       if (p != null) out.add(p);
     }
     if (out.isEmpty) {
@@ -163,14 +174,21 @@ class MovingAveragePredictionEngine implements PredictionEngine {
   }
 
   Prediction? _forecast(
-      List<ConsumptionEvent> group, GroceryItem? item, DateTime now,
+      List<ConsumptionEvent> group, List<GroceryItem> items, DateTime now,
       [double factor = 1.0]) {
     if (group.length < 2) return null;
 
-    // Use only records in the unit most recently used for this item.
+    // Use the unit most recently used for this item. Records in a compatible unit (g for kg,
+    // ml for L, pcs for dozen) are converted, not dropped; unrelated units are ignored.
     final latest = group.reduce((a, b) => a.at.isAfter(b.at) ? a : b);
     final unit = latest.unit;
-    final ev = group.where((e) => e.unit == unit).toList();
+    final ev = <ConsumptionEvent>[];
+    for (final e in group) {
+      final q = convertQuantity(e.quantity, e.unit, unit);
+      if (q == null) continue;
+      ev.add(ConsumptionEvent(
+          id: e.id, name: e.name, category: e.category, quantity: q, unit: unit, at: e.at));
+    }
     if (ev.length < 2) return null;
 
     final earliest =
@@ -218,7 +236,13 @@ class MovingAveragePredictionEngine implements PredictionEngine {
     final volume = math.min(ev.length / 8, 1.0);
     final confidence = (0.2 + 0.4 * volume + 0.4 * consistency).clamp(0.2, 0.95);
 
-    final current = math.max(0.0, item?.quantity ?? 0.0);
+    // What is in the pantry, in the forecast's unit (500 g counts as 0.5 kg).
+    var current = 0.0;
+    for (final i in items) {
+      final q = convertQuantity(i.quantity, i.unit, unit);
+      if (q != null) current += q;
+    }
+    current = math.max(0.0, current);
     final toBuy = math.max(0.0, _roundUp(unit, forecast - current));
     final dailyRate = forecast / 7;
 

@@ -9,8 +9,15 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from families.access import group_for_member
+from families.models import FamilyGroup, GroupMember
+from grocermind.limits import (
+    MAX_PANTRY_ITEMS,
+    PANTRY_FULL_MESSAGE,
+    default_low_stock,
+    max_quantity,
+    quantity_limit_message,
+)
 from grocermind.paging import page_bounds
-from families.models import GroupMember
 from notifications.services import notify_group
 
 from .models import Category, ConsumptionLog, GroceryItem
@@ -83,6 +90,14 @@ class InventoryAddView(APIView):
         d = s.validated_data
         group = group_for_member(request.user, d["group_id"])
         with transaction.atomic():
+            # Lock the household row so two members adding at once cannot both take the last slot.
+            FamilyGroup.objects.select_for_update().get(pk=group.pk)
+            # A pantry that is already over the limit keeps its items; it just cannot add more.
+            if group.items.count() >= MAX_PANTRY_ITEMS:
+                return Response(
+                    {"error": PANTRY_FULL_MESSAGE, "code": "pantry_full"},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
             item = GroceryItem.objects.create(
                 group=group,
                 category_id=d.get("category_id"),
@@ -90,7 +105,7 @@ class InventoryAddView(APIView):
                 quantity=d["quantity"],
                 unit=d["unit"],
                 expiry_date=d.get("expiry_date"),
-                low_stock_threshold=d.get("low_stock_threshold", Decimal("1")),
+                low_stock_threshold=d.get("low_stock_threshold", Decimal(str(default_low_stock(d["unit"])))),
                 added_by=request.user,
                 firestore_id=d.get("firestore_id"),
             )
@@ -108,6 +123,15 @@ class InventoryItemView(APIView):
         s = ItemUpdateSerializer(data=request.data, partial=True)
         s.is_valid(raise_exception=True)
         d = s.validated_data
+        # Raising a quantity above the limit is refused; lowering an old, too-big one is fine.
+        new_unit = d.get("unit", item.unit)
+        new_qty = d.get("quantity", item.quantity)
+        allowed = max(max_quantity(new_unit), item.quantity if new_unit == item.unit else 0)
+        if new_qty > allowed:
+            return Response(
+                {"error": quantity_limit_message(new_unit), "code": "quantity_limit"},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
         was_low = item.is_low_stock
         old_qty = item.quantity
         for field in ("quantity", "unit", "expiry_date", "low_stock_threshold"):

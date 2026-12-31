@@ -117,7 +117,7 @@ def call_tool(*, system, content, tool_name, description, schema, max_tokens=300
             raise
         # Gemini is down or refusing: Groq's vision model reads receipts too (about 1.5 s). This
         # includes a Gemini 400 (which Gemini also uses for a bad API key): the server still
-        # refuses a non-receipt, because read_receipt needs is_receipt to be true.
+        # refuses a non-grocery picture, because read_receipt needs receipt_type to be grocery.
         logger.warning("Gemini failed (%s), trying the Groq vision model", exc.upstream_status or "no status")
         left = _remaining(deadline)
         if left < MIN_SECONDS_FOR_ATTEMPT:

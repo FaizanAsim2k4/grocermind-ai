@@ -12,6 +12,7 @@ from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from grocermind.limits import COOKED_CATEGORY
 from meals import planner
 from ocr import receipt
 from predictions import engine
@@ -21,7 +22,10 @@ from .throttles import AI_THROTTLES
 
 MAX_EVENTS = 5000
 MAX_ITEMS = 500
-APP_CATEGORIES = ["Dairy", "Produce", "Meat and fish", "Bakery", "Pantry", "Beverages", "Snacks", "Household", "Other"]
+APP_CATEGORIES = [
+    "Dairy", "Produce", "Meat and fish", "Bakery", "Pantry", "Beverages", "Snacks", "Household",
+    COOKED_CATEGORY, "Other",
+]
 
 
 def _number(v):
@@ -60,9 +64,17 @@ def _when(value):
     return None
 
 
-def _inventory(data):
+def _is_cooked(row):
+    return str(row.get("category", "")).strip().lower() in ("cooked food", "cooked")
+
+
+def _inventory(data, skip_cooked=False):
+    """Rows of the pantry snapshot as (name, quantity, unit, expires_in_days). A row the app marks as
+    cooked food is left out when [skip_cooked] (a cooked dish is not an ingredient)."""
     out = []
     for r in _rows(data, "inventory", MAX_ITEMS):
+        if skip_cooked and _is_cooked(r):
+            continue
         name = str(r.get("name", "")).strip()[:150]
         qty = _number(r.get("quantity"))
         if name and qty is not None and 0 <= qty < 1_000_000:
@@ -86,9 +98,12 @@ class ForecastView(APIView):
         for r in _rows(data, "events", MAX_EVENTS):
             name = str(r.get("name", "")).strip()[:150]
             qty, at = _number(r.get("quantity")), _when(r.get("at"))
-            if name and qty and qty > 0 and at and cutoff <= at <= now + timedelta(days=1):
+            if name and qty and 0 < qty < 1_000_000 and at and cutoff <= at <= now + timedelta(days=1):
                 events.append(engine.Event(name, str(r.get("unit", ""))[:30], float(qty), at))
-        stock = {engine.name_key(n): q for n, q, _u, _e in _inventory(data)}
+        # Current stock per item with its unit, so 500 g in the pantry is compared with a forecast in kg.
+        stock = {}
+        for n, q, u, _e in _inventory(data):
+            stock.setdefault(engine.name_key(n), []).append((q, u))
 
         try:
             forecasts = engine.predict(events, stock, now=now, guests=guests, household_size=size)
@@ -137,9 +152,9 @@ class MealPlanView(APIView):
         items = [
             SimpleNamespace(
                 item_name=n, quantity=q, unit=u,
-                expiry_date=(today + timedelta(days=int(e))) if e is not None else None,
+                expiry_date=(today + timedelta(days=int(e))) if e is not None and abs(e) < 36500 else None,
             )
-            for n, q, u, e in _inventory(data)
+            for n, q, u, e in _inventory(data, skip_cooked=True)
             if q > 0
         ]
         items = planner.usable_items(items)  # cooked dishes are not ingredients
@@ -165,7 +180,10 @@ class ReceiptView(APIView):
         upload = request.FILES.get("image_file")
         if upload is None:
             raise ValidationError({"image_file": ["This field is required."]})
-        items = receipt.read_receipt(receipt.prepare_image(upload), APP_CATEGORIES)
+        try:
+            items = receipt.read_receipt(receipt.prepare_image(upload), APP_CATEGORIES)
+        except receipt.NotAGroceryReceipt:
+            return Response({"error": receipt.NOT_GROCERY_MESSAGE, "code": receipt.NOT_GROCERY_CODE}, status=422)
         if not items:  # TC-13
             return Response({"error": "OCR Failed - please upload a clearer image"}, status=422)
         return Response({"items_extracted": len(items), "items": items})

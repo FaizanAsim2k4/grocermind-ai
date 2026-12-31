@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:math' as math;
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart';
@@ -63,7 +62,8 @@ class ConsumptionService extends ChangeNotifier {
 
   /// Records that [amount] of [item] was used.
   void log(GroceryItem item, double amount) {
-    if (!amount.isFinite || amount <= 0 || amount > maxQuantity) return;
+    // A use is never more than the item held, which for an old oversized item can be above 50.
+    if (!amount.isFinite || amount <= 0 || amount > maxStoredQuantity) return;
     unawaited(_add({
       'name': item.name,
       'category': item.category.name,
@@ -78,51 +78,6 @@ class ConsumptionService extends ChangeNotifier {
       await _col?.add(data);
     } catch (_) {
       _error = 'Could not save usage history.';
-      notifyListeners();
-    }
-  }
-
-  /// Adds six weeks of realistic usage (milk, eggs, rice, tomatoes, bread), so the
-  /// predictions and analytics screens can be demonstrated straight away. Used by
-  /// the "Load demo history" links on those two screens.
-  Future<void> addSampleHistory() async {
-    final col = _col;
-    if (col == null) return;
-    final rnd = math.Random(7);
-    final now = DateTime.now();
-
-    // name, category, unit, use every N days, typical amount
-    final plan = <(String, ItemCategory, String, int, double)>[
-      ('Milk', ItemCategory.dairy, 'L', 1, 1.0),
-      ('Eggs', ItemCategory.dairy, 'pcs', 2, 3.0),
-      ('Basmati rice', ItemCategory.pantry, 'kg', 3, 0.5),
-      ('Tomatoes', ItemCategory.produce, 'kg', 3, 0.5),
-      ('Bread', ItemCategory.bakery, 'pack', 2, 1.0),
-    ];
-
-    final batch = _db.batch();
-    for (var d = 42; d >= 1; d--) {
-      for (final p in plan) {
-        if (d % p.$4 != 0) continue;
-        var q = p.$5 * (0.8 + 0.4 * rnd.nextDouble());
-        q = (p.$3 == 'pcs' || p.$3 == 'pack')
-            ? math.max(1, q.roundToDouble())
-            : (q * 20).round() / 20;
-        batch.set(col.doc(), {
-          'name': p.$1,
-          'category': p.$2.name,
-          'quantity': q,
-          'unit': p.$3,
-          'at': now
-              .subtract(Duration(days: d, hours: rnd.nextInt(12)))
-              .millisecondsSinceEpoch,
-        });
-      }
-    }
-    try {
-      await batch.commit();
-    } catch (_) {
-      _error = 'Could not add the demo history.';
       notifyListeners();
     }
   }

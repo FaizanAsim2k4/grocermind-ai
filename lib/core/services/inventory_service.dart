@@ -33,6 +33,18 @@ class InventoryService extends ChangeNotifier {
   bool get loading => _loading;
   String? get error => _error;
 
+  /// Pantry limit: [maxItems] items. A pantry that is already bigger keeps what it has.
+  bool get isFull => _items.length >= maxItems;
+  int get freeSlots => _items.length >= maxItems ? 0 : maxItems - _items.length;
+
+  /// The most [item] may hold when edited: the usual per-item limit, or what it already holds
+  /// (in the same unit) when that is more, so an old oversized item can be lowered but not raised.
+  double quantityLimitFor(GroceryItem item, {String? unit}) {
+    final u = unit ?? item.unit;
+    final cap = maxQuantityFor(u);
+    return u == item.unit && item.quantity > cap ? item.quantity : cap;
+  }
+
   List<GroceryItem> get lowStockItems =>
       _items.where((i) => i.isLowStock).toList();
 
@@ -72,6 +84,13 @@ class InventoryService extends ChangeNotifier {
         notifyListeners();
       },
     );
+  }
+
+  /// Replaces the list without touching Firestore (tests of limits and thresholds).
+  @visibleForTesting
+  void seed(List<GroceryItem> items) {
+    _items = [...items];
+    notifyListeners();
   }
 
   GroceryItem? byId(String id) {
@@ -124,27 +143,33 @@ class InventoryService extends ChangeNotifier {
     });
   }
 
-  void add(GroceryItem raw) {
-    final item = raw.sanitized(); // last line of defence against absurd values
+  /// Adds a new item. Returns false (and adds nothing) when the pantry is full.
+  bool add(GroceryItem raw) {
+    if (isFull) return false;
+    // Last line of defence against absurd values: also cut to the per-item limit.
+    final item = raw.sanitized(quantityLimit: maxQuantityFor(raw.unit));
     final now = DateTime.now().millisecondsSinceEpoch;
     _items = [_copy(item, createdAt: now), ..._items];
     notifyListeners();
     _write(_col?.doc(item.id).set({...item.toMap(), 'createdAt': now}));
     if (item.isLowStock) onLowStock?.call(item);
+    return true;
   }
 
   void update(GroceryItem raw) {
-    final item = raw.sanitized();
-    final index = _items.indexWhere((i) => i.id == item.id);
+    final index = _items.indexWhere((i) => i.id == raw.id);
     if (index == -1) return;
     final before = _items[index];
+    // Never above the per-item limit, except an old oversized item may stay as it is or go down.
+    final item = raw.sanitized(
+        quantityLimit: quantityLimitFor(before, unit: raw.unit));
     final list = [..._items];
     list[index] = _copy(item, createdAt: _items[index].createdAt);
     _items = list;
     notifyListeners();
     final used = before.quantity - item.quantity;
     // A quantity cut down from a junk value is not real usage.
-    if (used > 0 && before.unit == item.unit && before.quantity < maxQuantity) {
+    if (used > 0 && before.unit == item.unit && before.quantity < maxStoredQuantity) {
       onConsumed?.call(before, used);
     }
     if (item.isLowStock &&
@@ -155,10 +180,15 @@ class InventoryService extends ChangeNotifier {
     _write(_col?.doc(item.id).set(item.toMap(), SetOptions(merge: true)));
   }
 
+  // How many items the pantry had just before the last delete: an undo may refill that, so a
+  // pantry that was over 100 before still gets its item back.
+  int _sizeBeforeRemove = 0;
+
   /// Returns the index the item had, so it can be restored (undo).
   int remove(String id) {
     final index = _items.indexWhere((i) => i.id == id);
     if (index == -1) return 0;
+    _sizeBeforeRemove = _items.length;
     final list = [..._items]..removeAt(index);
     _items = list;
     notifyListeners();
@@ -166,7 +196,12 @@ class InventoryService extends ChangeNotifier {
     return index;
   }
 
-  void restore(GroceryItem raw, int index) {
+  /// Puts a deleted item back (undo). False when something else took its place and the pantry
+  /// is now full.
+  bool restore(GroceryItem raw, int index) {
+    if (_items.length >= (maxItems > _sizeBeforeRemove ? maxItems : _sizeBeforeRemove)) {
+      return false;
+    }
     final item = raw.sanitized();
     final created = item.createdAt ?? DateTime.now().millisecondsSinceEpoch;
     final list = [..._items];
@@ -174,6 +209,7 @@ class InventoryService extends ChangeNotifier {
     _items = list;
     notifyListeners();
     _write(_col?.doc(item.id).set({...item.toMap(), 'createdAt': created}));
+    return true;
   }
 
   @override

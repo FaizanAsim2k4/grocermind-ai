@@ -23,7 +23,11 @@ class _ItemFormScreenState extends State<ItemFormScreen> {
   final _threshold = TextEditingController(); // empty = the unit's default
   ItemCategory _category = ItemCategory.other;
   String _unit = 'pcs';
+  // The unit the low-stock level is typed in: the item's unit, or its smaller unit (g, ml, pcs).
+  String _thresholdUnit = 'pcs';
   DateTime? _expiry;
+  // True while the expiry date is the automatic one for cooked food (so it can follow the category).
+  bool _autoExpiry = false;
   GroceryItem? _existing;
 
   bool get _isEdit => _existing != null;
@@ -37,10 +41,16 @@ class _ItemFormScreenState extends State<ItemFormScreen> {
         _existing = item;
         _name.text = item.name;
         _qty.text = formatQty(item.quantity);
-        final own = item.lowStockThreshold;
-        _threshold.text = own == null ? '' : _plain(own);
         _category = item.category;
         _unit = item.unit;
+        _thresholdUnit = item.unit;
+        final own = item.lowStockThreshold;
+        if (own != null) {
+          // Stored in the item's own unit; shown in pieces / g / ml when that reads better.
+          final shown = thresholdForDisplay(own, item.unit);
+          _threshold.text = _plain(shown.value);
+          _thresholdUnit = shown.unit;
+        }
         _expiry = item.expiryDate;
       }
     }
@@ -62,12 +72,84 @@ class _ItemFormScreenState extends State<ItemFormScreen> {
 
   double? _num(String s) => double.tryParse(s.trim().replaceAll(',', '.'));
 
-  String? _validateNumber(String? v, String field) {
-    final n = _num(v ?? '');
-    if (n == null || !n.isFinite) return 'Enter a number for $field.';
-    if (n < 0) return '$field cannot be negative.';
-    if (n > maxQuantity) return '$field cannot be more than ${maxQuantity.toInt()}.';
+  String? _validateQuantity(String? v) {
+    final same = _existing != null && _existing!.unit == _unit;
+    return quantityError(_num(v ?? ''), _unit,
+        allowZero: _isEdit, original: same ? _existing!.quantity : null);
+  }
+
+  String? _validateThreshold(String? v) {
+    if (v == null || v.trim().isEmpty) return null;
+    final n = _num(v);
+    if (n == null || !n.isFinite) return 'Enter a number for the alert level.';
+    if (n < 0) return 'The alert level cannot be negative.';
+    final stored = thresholdFromInput(n, _thresholdUnit, _unit);
+    if (stored == null) return 'Use $_unit for the alert level.';
+    if (stored > maxStoredQuantity) {
+      return 'The alert level cannot be more than ${maxStoredQuantity.toInt()}.';
+    }
     return null;
+  }
+
+  /// The unit chip changed: carry the typed alert level over, so 250 g does not become 250 kg.
+  void _changeUnit(String unit) {
+    if (unit == _unit) return;
+    final typed = _num(_threshold.text);
+    String? text;
+    if (typed != null && typed.isFinite) {
+      final old = thresholdFromInput(typed, _thresholdUnit, _unit);
+      final moved = old == null ? null : convertQuantity(old, _unit, unit);
+      if (moved != null) {
+        final shown = thresholdForDisplay((moved * 1000).round() / 1000, unit);
+        text = _plain(shown.value);
+        _thresholdUnit = shown.unit;
+      }
+    }
+    setState(() {
+      _unit = unit;
+      if (text == null) _thresholdUnit = unit;
+      _threshold.text = text ?? '';
+    });
+  }
+
+  void _pickCategory(ItemCategory c) {
+    setState(() {
+      _category = c;
+      // Cooked food gets a short default expiry date (editable); other categories drop it again
+      // unless the user picked a date themselves.
+      if (c == ItemCategory.cooked && _expiry == null) {
+        _expiry = defaultExpiryFor(c);
+        _autoExpiry = true;
+      } else if (c != ItemCategory.cooked && _autoExpiry) {
+        _expiry = null;
+        _autoExpiry = false;
+      }
+    });
+  }
+
+  /// Switches the unit the alert level is typed in, converting what is already typed.
+  void _setThresholdUnit(String unit) {
+    if (unit == _thresholdUnit) return;
+    final typed = _num(_threshold.text);
+    setState(() {
+      if (typed != null && typed.isFinite) {
+        final moved = convertQuantity(typed, _thresholdUnit, unit);
+        if (moved != null) _threshold.text = _plain(moved);
+      }
+      _thresholdUnit = unit;
+    });
+  }
+
+  String _thresholdHelp() {
+    final usual = GroceryItem.defaultLowStockFor(_unit);
+    final small = smallUnitOf(_unit);
+    final usualText = small == null
+        ? '${formatQty(usual)} $_unit'
+        : '${formatQty(usual)} $_unit (${formatQty(convertQuantity(usual, _unit, small)!)} $small)';
+    final extra = small != null
+        ? ' You can type it in $small: 3 pieces is 0.25 dozen.'
+        : (_unit == 'pack' ? ' Half a pack is 0.5.' : '');
+    return 'Leave empty to use the usual level: $usualText.$extra';
   }
 
   Future<void> _pickDate() async {
@@ -78,23 +160,36 @@ class _ItemFormScreenState extends State<ItemFormScreen> {
       firstDate: DateTime(now.year - 1),
       lastDate: DateTime(now.year + 5),
     );
-    if (picked != null) setState(() => _expiry = picked);
+    if (picked != null) {
+      setState(() {
+        _expiry = picked;
+        _autoExpiry = false;
+      });
+    }
   }
 
   void _save() {
     if (!_formKey.currentState!.validate()) return;
     final svc = context.read<InventoryService>();
+    final typed = _threshold.text.trim().isEmpty ? null : _num(_threshold.text);
     final item = GroceryItem(
       id: _existing?.id ?? svc.newId(),
       name: cleanName(_name.text),
       category: _category,
       quantity: clampQuantity(_num(_qty.text)),
       unit: _unit,
+      // Stored in the item's own unit whatever unit it was typed in (3 pcs of a dozen = 0.25).
       lowStockThreshold:
-          _threshold.text.trim().isEmpty ? null : _num(_threshold.text),
+          typed == null ? null : thresholdFromInput(typed, _thresholdUnit, _unit),
       expiryDate: _expiry,
     );
-    _isEdit ? svc.update(item) : svc.add(item);
+    if (_isEdit) {
+      svc.update(item);
+    } else if (!svc.add(item)) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(pantryFullMessage)));
+      return;
+    }
     context.pop();
   }
 
@@ -108,6 +203,17 @@ class _ItemFormScreenState extends State<ItemFormScreen> {
           child: ListView(
             padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
             children: [
+              if (!_isEdit && context.watch<InventoryService>().isFull)
+                Container(
+                  key: const ValueKey('pantry-full-banner'),
+                  margin: const EdgeInsets.only(bottom: 16),
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFFFF3E0),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Text(pantryFullMessage),
+                ),
               TextFormField(
                 controller: _name,
                 textCapitalization: TextCapitalization.sentences,
@@ -117,9 +223,23 @@ class _ItemFormScreenState extends State<ItemFormScreen> {
                   labelText: 'Item name',
                   prefixIcon: Icon(Icons.label_outline),
                 ),
-                validator: (v) => (v == null || cleanName(v).isEmpty)
-                    ? 'Enter the item name.'
-                    : null,
+                validator: (v) {
+                  if (v == null || cleanName(v).isEmpty) return 'Enter the item name.';
+                  // One row per name: voice and receipts merge into it, so a second row would
+                  // only split the stock and the usage history.
+                  final key = nameKey(cleanName(v));
+                  // An old pantry may already hold two rows with one name: saving a row under its
+                  // own name is always fine, and only a different row with that name blocks.
+                  if (_existing != null && key == nameKey(_existing!.name)) return null;
+                  final others = context
+                      .read<InventoryService>()
+                      .items
+                      .where((i) => i.id != _existing?.id && nameKey(i.name) == key);
+                  if (others.isNotEmpty) {
+                    return 'You already have ${others.first.name}. Edit that item instead.';
+                  }
+                  return null;
+                },
               ),
               const SizedBox(height: 20),
               Text('Category', style: Theme.of(context).textTheme.titleMedium),
@@ -129,8 +249,7 @@ class _ItemFormScreenState extends State<ItemFormScreen> {
                 runSpacing: 8,
                 children: [
                   for (final c in ItemCategory.values)
-                    _choice(c.label, _category == c,
-                        () => setState(() => _category = c)),
+                    _choice(c.label, _category == c, () => _pickCategory(c)),
                 ],
               ),
               const SizedBox(height: 20),
@@ -143,7 +262,7 @@ class _ItemFormScreenState extends State<ItemFormScreen> {
                   labelText: 'Quantity',
                   prefixIcon: Icon(Icons.numbers),
                 ),
-                validator: (v) => _validateNumber(v, 'quantity'),
+                validator: _validateQuantity,
               ),
               const SizedBox(height: 16),
               Text('Unit', style: Theme.of(context).textTheme.titleMedium),
@@ -153,7 +272,7 @@ class _ItemFormScreenState extends State<ItemFormScreen> {
                 runSpacing: 8,
                 children: [
                   for (final u in itemUnits)
-                    _choice(u, _unit == u, () => setState(() => _unit = u)),
+                    _choice(u, _unit == u, () => _changeUnit(u)),
                 ],
               ),
               const SizedBox(height: 20),
@@ -163,15 +282,34 @@ class _ItemFormScreenState extends State<ItemFormScreen> {
                     const TextInputType.numberWithOptions(decimal: true),
                 decoration: InputDecoration(
                   labelText: 'Low-stock alert at or below (optional)',
-                  helperText: 'Leave empty to use the usual level for the '
-                      'unit: ${formatQty(GroceryItem.defaultLowStockFor(_unit))} '
-                      '$_unit.',
+                  helperText: _thresholdHelp(),
+                  helperMaxLines: 3,
+                  suffixText: _thresholdUnit,
                   prefixIcon: const Icon(Icons.notifications_active_outlined),
                 ),
-                validator: (v) => (v == null || v.trim().isEmpty)
-                    ? null
-                    : _validateNumber(v, 'threshold'),
+                validator: _validateThreshold,
               ),
+              if (smallUnitOf(_unit) != null) ...[
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  children: [
+                    for (final u in [_unit, smallUnitOf(_unit)!])
+                      _choice('in $u', _thresholdUnit == u, () => _setThresholdUnit(u)),
+                  ],
+                ),
+              ],
+              if (_unit == 'pack' || _unit == 'pcs') ...[
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  children: [
+                    for (final v in const ['0.5', '1', '2'])
+                      _choice(v == '0.5' ? 'half ($v)' : v, _threshold.text.trim() == v,
+                          () => setState(() => _threshold.text = v)),
+                  ],
+                ),
+              ],
               const SizedBox(height: 16),
               InkWell(
                 onTap: _pickDate,

@@ -34,7 +34,8 @@ class ConsumptionEvent {
         (c) => c.name == m['category'],
         orElse: () => ItemCategory.other,
       ),
-      quantity: (m['quantity'] as num?)?.toDouble() ?? 0,
+      // Old records may be above the new per-item limit; they are kept, only junk is cut.
+      quantity: clampQuantity(m['quantity'] is num ? m['quantity'] as num : null),
       unit: (m['unit'] ?? 'pcs') as String,
       at: DateTime.fromMillisecondsSinceEpoch(
           (m['at'] as num?)?.toInt() ?? 0),
