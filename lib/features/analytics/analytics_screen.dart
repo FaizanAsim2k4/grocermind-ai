@@ -50,14 +50,6 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
   void _shift(int by) =>
       setState(() => _month = DateTime(_month.year, _month.month + by));
 
-  Future<void> _loadDemo() async {
-    final messenger = ScaffoldMessenger.of(context);
-    await context.read<ConsumptionService>().addSampleHistory();
-    messenger.showSnackBar(
-      const SnackBar(content: Text('Demo usage history added.')),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final usage = context.watch<ConsumptionService>();
@@ -131,16 +123,11 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
           Text(
             noDataAtAll
                 ? 'Usage is recorded when you lower an item\'s quantity or '
-                    'say "use 2 eggs". Load demo history to see the charts.'
+                    'say "use 2 eggs". The charts fill in as you use your pantry.'
                 : 'Try another month with the arrows above.',
             textAlign: TextAlign.center,
             style: Theme.of(context).textTheme.bodyMedium,
           ),
-          if (noDataAtAll) ...[
-            const SizedBox(height: 12),
-            FilledButton(
-                onPressed: _loadDemo, child: const Text('Load demo history')),
-          ],
         ],
       ),
     );

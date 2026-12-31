@@ -3,9 +3,8 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 
 /// The Profile screen needs Firebase-backed services, so it cannot be built in a
-/// plain unit test. These are source-level guards: they fail if the demo-data
-/// buttons come back, and they check that the demo history is still reachable
-/// from the screens that need it for TC-14 (predictions) and TC-20 (analytics).
+/// plain unit test. These are source-level guards: they fail if any demo-data
+/// button or sample-data code comes back (see also no_demo_history_test.dart).
 String read(String path) => File(path).readAsStringSync();
 
 Iterable<File> dartFilesIn(String dir) => Directory(dir)
@@ -50,13 +49,13 @@ void main() {
       expect(callers, isEmpty);
     });
 
-    test('demo usage history is still offered on Predictions and Analytics', () {
+    test('demo usage history is gone from Predictions, Analytics and the service', () {
       final predictions = read('lib/features/predictions/predictions_screen.dart');
       final analytics = read('lib/features/analytics/analytics_screen.dart');
-      expect(predictions, contains('addSampleHistory'));
-      expect(analytics, contains('addSampleHistory'));
+      expect(predictions, isNot(contains('addSampleHistory')));
+      expect(analytics, isNot(contains('addSampleHistory')));
       expect(read('lib/core/services/consumption_service.dart'),
-          contains('Future<void> addSampleHistory()'));
+          isNot(contains('addSampleHistory')));
     });
   });
 }
