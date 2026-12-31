@@ -130,7 +130,7 @@ void main() {
       expect(s.dailyCounts.length, 30);
     });
 
-    test('mixed units: totals use the most recently used unit', () {
+    test('mixed units: the most recent unit is shown and 1 kg + 500 g adds up to 1500 g', () {
       final s = engine.summarize([
         use('Rice', 1, DateTime(2026, 11, 2), unit: 'kg', cat: ItemCategory.pantry),
         use('Rice', 500, DateTime(2026, 11, 9), unit: 'g', cat: ItemCategory.pantry),
@@ -138,7 +138,7 @@ void main() {
       final rice = s.topItems.single;
       expect(rice.times, 2);
       expect(rice.unit, 'g');
-      expect(rice.totalQuantity, 500);
+      expect(rice.totalQuantity, 1500);
     });
   });
 }
