@@ -9,6 +9,7 @@ enum ItemCategory {
   beverages('Beverages', Icons.local_cafe_outlined),
   snacks('Snacks', Icons.fastfood_outlined),
   household('Household', Icons.cleaning_services_outlined),
+  cooked('Cooked food', Icons.dinner_dining_outlined),
   other('Other', Icons.category_outlined);
 
   final String label;
@@ -18,30 +19,142 @@ enum ItemCategory {
 
 const itemUnits = ['pcs', 'kg', 'g', 'L', 'ml', 'pack', 'dozen'];
 
-/// Largest quantity the app accepts. Anything bigger is a typing mistake or garbled
-/// input (a huge double used to show as "9223372036854775807 pcs").
-const maxQuantity = 99999.0;
+/// The most items one pantry can hold. A pantry that already has more (it was bigger before
+/// this limit existed) keeps everything; it just cannot add more.
+const maxItems = 100;
+
+String get pantryFullMessage =>
+    'Your pantry is full ($maxItems items). Remove an item to add a new one.';
+
+/// Largest quantity of one item for pcs, kg, L, pack and dozen.
+const maxQuantity = 50.0;
+
+/// Largest quantity for g and ml: the same amount as [maxQuantity] kg or L (50 kg = 50000 g).
+const maxQuantitySmallUnit = 50000.0;
+
+/// What is read from storage is never cut down to [maxQuantity]: an item stored with 80 kg
+/// (before the limit) keeps showing 80 kg and can be lowered. This only stops junk such as
+/// 9223372036854775807 ("9223372036854775807 pcs" was a real bug).
+const maxStoredQuantity = 99999.0;
 
 /// Longest item name kept (counted in characters, so an emoji is one).
 const maxNameLength = 60;
 
-/// A usable quantity (finite, 0 to [maxQuantity], rounded to 3 decimals), or null
-/// when [q] is missing, NaN, infinite, negative or too big. For input checks.
-double? cleanQuantity(num? q) {
+/// The limit for one item in [unit]: [maxQuantity], or [maxQuantitySmallUnit] for g and ml.
+double maxQuantityFor(String unit) =>
+    (unit == 'g' || unit == 'ml') ? maxQuantitySmallUnit : maxQuantity;
+
+/// "Quantity can be at most 50 kg." (50000 for g and ml).
+String quantityLimitMessage(String unit) =>
+    'Quantity can be at most ${formatQty(maxQuantityFor(unit))} $unit.';
+
+/// A usable NEW quantity (finite, 0 up to the limit for [unit], rounded to 3 decimals), or
+/// null when [q] is missing, NaN, infinite, negative or over the limit. For input checks.
+double? cleanQuantity(num? q, String unit) {
   if (q == null) return null;
   final v = q.toDouble();
-  if (!v.isFinite || v < 0 || v > maxQuantity) return null;
+  if (!v.isFinite || v < 0 || v > maxQuantityFor(unit)) return null;
   return (v * 1000).round() / 1000;
 }
 
-/// Always returns a safe quantity: bad values become 0, too big ones [maxQuantity].
-/// For stored data and the last line of defence before writing.
+/// Always returns a safe quantity for STORED data: bad values become 0, junk above
+/// [maxStoredQuantity] is cut to it. It does not apply the per-item limit, so old items
+/// above 50 are kept as they are.
 double clampQuantity(num? q) {
   if (q == null) return 0;
   final v = q.toDouble();
   if (v.isNaN || v < 0) return 0;
-  if (v > maxQuantity) return maxQuantity; // also catches +Infinity
+  if (v > maxStoredQuantity) return maxStoredQuantity; // also catches +Infinity
   return (v * 1000).round() / 1000;
+}
+
+/// What the quantity field says is wrong, or null when it is fine. A new item needs more than
+/// zero (an edit may use an item up to 0). [original] is the quantity an edited item already has
+/// in the same unit: staying at or below it is always fine, even above the limit, so an old item
+/// can be lowered but not raised past [maxQuantityFor].
+String? quantityError(double? n, String unit,
+    {bool allowZero = true, double? original}) {
+  if (n == null || !n.isFinite) return 'Enter a number for quantity.';
+  if (n < 0) return 'Quantity cannot be negative.';
+  if (n == 0 && !allowZero) return 'Quantity must be more than zero.';
+  if (n > maxQuantityFor(unit) && !(original != null && n <= original + 1e-9)) {
+    return quantityLimitMessage(unit);
+  }
+  return null;
+}
+
+// ----------------------------------------------------------------- units
+
+/// unit -> (family, size in the family's base unit). Only units of one family convert.
+const _unitFamily = <String, (String, double)>{
+  'kg': ('mass', 1000),
+  'g': ('mass', 1),
+  'L': ('volume', 1000),
+  'ml': ('volume', 1),
+  'dozen': ('count', 12),
+  'pcs': ('count', 1),
+};
+
+/// [q] in [to], or null when the units cannot be compared (a pack versus litres).
+double? convertQuantity(double q, String from, String to) {
+  if (from == to) return q;
+  final a = _unitFamily[from], b = _unitFamily[to];
+  if (a == null || b == null || a.$1 != b.$1) return null;
+  return q * a.$2 / b.$2;
+}
+
+/// The smaller unit a low-stock level can also be typed in (dozen -> pcs, kg -> g, L -> ml),
+/// or null for units without one.
+String? smallUnitOf(String unit) {
+  switch (unit) {
+    case 'dozen':
+      return 'pcs';
+    case 'kg':
+      return 'g';
+    case 'L':
+      return 'ml';
+  }
+  return null;
+}
+
+/// A low-stock level as the form shows it: the number and the unit it is written in.
+class ThresholdText {
+  final double value;
+  final String unit;
+  const ThresholdText(this.value, this.unit);
+}
+
+/// Stored levels are always in the item's own unit (0.25 dozen). For showing, a level under one
+/// whole [unit] that is a whole number of the smaller unit is shown in it (3 pcs, 250 g, 500 ml);
+/// anything else stays in the item's unit.
+ThresholdText thresholdForDisplay(double stored, String unit) {
+  final small = smallUnitOf(unit);
+  if (small != null && stored > 0 && stored < 1) {
+    final inSmall = convertQuantity(stored, unit, small)!;
+    if ((inSmall - inSmall.round()).abs() < 0.01 && inSmall.round() >= 1) {
+      return ThresholdText(inSmall.roundToDouble(), small);
+    }
+  }
+  return ThresholdText(stored, unit);
+}
+
+/// A level typed in [entered] unit, converted to the item's [itemUnit] for storing (3 pcs in a
+/// dozen item -> 0.25). Null when the units do not match.
+double? thresholdFromInput(double typed, String entered, String itemUnit) {
+  final v = convertQuantity(typed, entered, itemUnit);
+  return v == null ? null : (v * 1000).round() / 1000;
+}
+
+// ------------------------------------------------------------ cooked food
+
+/// Cooked food (biryani, karahi, curry, daal, leftovers) goes off fast.
+const cookedShelfLifeDays = 3;
+
+/// A short default expiry date for cooked food, null for every other category.
+DateTime? defaultExpiryFor(ItemCategory category, {DateTime? now}) {
+  if (category != ItemCategory.cooked) return null;
+  final n = now ?? DateTime.now();
+  return DateTime(n.year, n.month, n.day).add(const Duration(days: cookedShelfLifeDays));
 }
 
 /// Trims, collapses runs of spaces and cuts to [maxNameLength] characters.
@@ -55,7 +168,7 @@ String cleanName(String s) {
 /// Shows up to 3 decimals without trailing zeros: 12, 1.5, 0.125. Never throws.
 String formatQty(double q) {
   if (!q.isFinite || q.abs() < 0.0005) return '0';
-  final v = q.clamp(-maxQuantity, maxQuantity).toStringAsFixed(3);
+  final v = q.clamp(-maxStoredQuantity, maxStoredQuantity).toStringAsFixed(3);
   return v.replaceFirst(RegExp(r'\.?0+$'), '');
 }
 
@@ -123,21 +236,27 @@ class GroceryItem {
   double get effectiveLowStockThreshold =>
       lowStockThreshold ?? defaultLowStockFor(unit);
 
-  /// The one rule behind the "Low stock" label, the item colour, the home count
-  /// and the "running low" notification.
   /// A copy that is safe to store: clean name, quantity and threshold within limits.
-  GroceryItem sanitized() => GroceryItem(
-        id: id,
-        name: cleanName(name),
-        category: category,
-        quantity: clampQuantity(quantity),
-        unit: itemUnits.contains(unit) ? unit : 'pcs',
-        lowStockThreshold:
-            lowStockThreshold == null ? null : clampQuantity(lowStockThreshold),
-        expiryDate: expiryDate,
-        createdAt: createdAt,
-      );
+  /// [quantityLimit] (when given) also caps the quantity, for a NEW amount; stored items
+  /// are only protected against junk, never cut down to the per-item limit.
+  GroceryItem sanitized({double? quantityLimit}) {
+    var q = clampQuantity(quantity);
+    if (quantityLimit != null && q > quantityLimit) q = quantityLimit;
+    return GroceryItem(
+      id: id,
+      name: cleanName(name),
+      category: category,
+      quantity: q,
+      unit: itemUnits.contains(unit) ? unit : 'pcs',
+      lowStockThreshold:
+          lowStockThreshold == null ? null : clampQuantity(lowStockThreshold),
+      expiryDate: expiryDate,
+      createdAt: createdAt,
+    );
+  }
 
+  /// The one rule behind the "Low stock" label, the item colour, the home count
+  /// and the "running low" notification (the level is in the item's own unit).
   bool get isLowStock => quantity <= effectiveLowStockThreshold + 1e-9;
 
   /// Default "low at or below" per unit: kg, L and dozen 0.5; g and ml 250;

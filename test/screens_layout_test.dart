@@ -43,9 +43,10 @@ class FakeInventory extends InventoryService {
   }
 
   @override
-  void restore(GroceryItem item, int index) {
+  bool restore(GroceryItem item, int index) {
     _list = [..._list]..insert(index, item);
     notifyListeners();
+    return true;
   }
 
   @override

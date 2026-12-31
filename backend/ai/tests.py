@@ -133,7 +133,7 @@ class StatelessReceiptTests(ApiTestCase):
         return self.c.post("/api/ai/receipt", {"image_file": image or png()}, format="multipart")
 
     def test_items_returned_with_app_categories(self):
-        reply = {"is_receipt": True, "items": [{"name": "Milk", "quantity": 2, "unit": "litres", "category": "Dairy"}]}
+        reply = {"receipt_type": "grocery", "items": [{"name": "Milk", "quantity": 2, "unit": "litres", "category": "Dairy"}]}
         with mock.patch("ai.service.call_tool", return_value=reply):
             r = self.scan()
         self.assertEqual(r.status_code, 200)
@@ -187,7 +187,8 @@ class HealthAndLimitTests(ApiTestCase):
     def test_seeded_categories_exist(self):
         from inventory.models import Category
 
-        self.assertEqual(Category.objects.count(), 9)
+        self.assertEqual(Category.objects.count(), 10)  # nine originals + Cooked food
+        self.assertTrue(Category.objects.filter(category_name="Cooked food").exists())
 
     def test_daily_cap_applies(self):
         from ai.throttles import AIDailyThrottle

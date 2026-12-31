@@ -37,6 +37,32 @@ class ScannedItem {
 ///   Lays Chips x3             150.00           -> Lays Chips, 3 pcs
 ///   2 x Eggs                  3.00             -> Eggs, 2 pcs
 class ReceiptParser {
+  /// Shown when the picture is a restaurant bill, a utility bill or similar (same words as the server).
+  static const notGroceryMessage =
+      'This does not look like a grocery receipt. Please scan a grocery receipt.';
+
+  // Words that show up on restaurant and utility bills and almost never on a grocery receipt.
+  static final RegExp _strongNotGrocery = RegExp(
+      r'\b(?:kwh|electricity|meter\s+reading|units\s+consumed|dine[\s-]*in|table\s*(?:no|number|#)|'
+      r'waiter|waitress|gas\s+bill|water\s+bill|internet\s+bill|phone\s+bill|'
+      r'bill\s+of\s+supply|boarding\s+pass|prescription)\b',
+      caseSensitive: false);
+  static final RegExp _weakNotGrocery = RegExp(
+      r'\b(?:take\s*away|takeaway|service\s+charge|guests?|covers|reservation|room\s+(?:no|charge)|'
+      r'check[\s-]*in|check[\s-]*out|order\s+type|delivery\s+fee|rider)\b',
+      caseSensitive: false);
+
+  /// True when the text (read on the phone, when the server is not available) is clearly a
+  /// restaurant or utility bill and not a grocery receipt: one strong word, or three weak ones.
+  static bool looksNotGrocery(String text) {
+    if (_strongNotGrocery.hasMatch(text)) return true;
+    final weak = _weakNotGrocery
+        .allMatches(text)
+        .map((m) => m.group(0)!.toLowerCase().replaceAll(RegExp(r'[\s-]+'), ''))
+        .toSet();
+    return weak.length >= 3;
+  }
+
   static final RegExp _noise = RegExp(
       r'\b(?:total|subtotal|sub total|grand|tax|gst|vat|cash|change|card|visa|'
       r'mastercard|balance|discount|rounding|round|receipt|invoice|bill|thank|'
@@ -161,7 +187,8 @@ class ReceiptParser {
     }
     final rawQuantity = size != null ? (count ?? 1) * size : (count ?? 1);
     // Garbled OCR can give a huge or zero amount: that is not an item.
-    final quantity = cleanQuantity(rawQuantity);
+    // Over the per-unit limit (50, or 50000 for g and ml) is not a real purchase either.
+    final quantity = cleanQuantity(rawQuantity, unit);
     if (quantity == null || quantity <= 0) return null;
 
     var name = line.replaceAll(RegExp(r"[^A-Za-z0-9\s&'\-]"), ' ');
@@ -178,7 +205,7 @@ class ReceiptParser {
         .map((w) => w.isEmpty ? w : w[0].toUpperCase() + w.substring(1).toLowerCase())
         .join(' ');
 
-    final category = VoiceCommandParser.guessCategory(name);
+    final category = VoiceCommandParser.guessCategory(name, unit: unit);
     // Without prices there is little to tell a shopping list from random text (a phone
     // screenshot, a page of a book), so keep only lines that look like groceries: a
     // recognised food or household word, an explicit quantity or unit, or a price of

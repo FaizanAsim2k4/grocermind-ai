@@ -14,6 +14,8 @@ from datetime import datetime, timezone
 import numpy as np
 from sklearn.linear_model import LinearRegression
 
+from grocermind.limits import convert
+
 MODEL_VERSION = "sklearn-wls-v1"
 MIN_EVENTS = 3
 MIN_HISTORY_DAYS = 7
@@ -81,12 +83,32 @@ def _next_week(totals_chrono, weeks):
     return float(np.average(totals_chrono, weights=w))
 
 
+def _stock_in(unit, stock):
+    """What is in the pantry, expressed in [unit]. [stock] is a number (already in that unit) or a
+    list of (quantity, unit) rows for the item; rows in kg, g, L, ml, dozen or pcs are converted, rows
+    in an unrelated unit (packs versus litres) are not counted."""
+    if isinstance(stock, (int, float)):
+        return float(stock)
+    total = 0.0
+    for qty, u in stock or []:
+        converted = qty if not u else convert(qty, u, unit)
+        if converted is not None:
+            total += converted
+    return total
+
+
 def _forecast_item(group, current_qty, now, factor):
     if len(group) < 2:
         return None
     latest = max(group, key=lambda e: e.at)
     unit = latest.unit
-    ev = [e for e in group if e.unit == unit]
+    # Use the unit used most recently. Records in a compatible unit (g for kg, ml for L, pcs for
+    # dozen) are converted instead of dropped; records in an unrelated unit are ignored.
+    ev = []
+    for e in group:
+        q = convert(e.quantity, e.unit, unit)
+        if q is not None:
+            ev.append(Event(e.name, unit, q, e.at))
     if len(ev) < 2:
         return None
 
@@ -122,7 +144,7 @@ def _forecast_item(group, current_qty, now, factor):
     volume = min(len(ev) / 8, 1.0)
     confidence = min(max(0.2 + 0.4 * volume + 0.4 * consistency, 0.2), 0.95)
 
-    current = max(0.0, current_qty)
+    current = max(0.0, _stock_in(unit, current_qty))
     to_buy = _round_up(unit, forecast - current)
     return Forecast(
         name=latest.name,
@@ -131,7 +153,7 @@ def _forecast_item(group, current_qty, now, factor):
         current_quantity=current,
         to_buy=to_buy,
         confidence=round(confidence, 2),
-        days_left=int(current // (forecast / 7)),
+        days_left=int(current // max(forecast / 7, 1e-9)),
         event_count=len(ev),
     )
 

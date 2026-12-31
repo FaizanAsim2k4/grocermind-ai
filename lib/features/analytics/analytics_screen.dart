@@ -25,6 +25,7 @@ const _categoryColors = <ItemCategory, Color>{
   ItemCategory.beverages: Color(0xFF2A9D8F),
   ItemCategory.snacks: Color(0xFFB5527A),
   ItemCategory.household: Color(0xFF7A4FA3),
+  ItemCategory.cooked: Color(0xFFC4622D),
   ItemCategory.other: Color(0xFF5E6F67),
 };
 
