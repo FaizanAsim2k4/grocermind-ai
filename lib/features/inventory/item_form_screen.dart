@@ -223,9 +223,23 @@ class _ItemFormScreenState extends State<ItemFormScreen> {
                   labelText: 'Item name',
                   prefixIcon: Icon(Icons.label_outline),
                 ),
-                validator: (v) => (v == null || cleanName(v).isEmpty)
-                    ? 'Enter the item name.'
-                    : null,
+                validator: (v) {
+                  if (v == null || cleanName(v).isEmpty) return 'Enter the item name.';
+                  // One row per name: voice and receipts merge into it, so a second row would
+                  // only split the stock and the usage history.
+                  final key = nameKey(cleanName(v));
+                  // An old pantry may already hold two rows with one name: saving a row under its
+                  // own name is always fine, and only a different row with that name blocks.
+                  if (_existing != null && key == nameKey(_existing!.name)) return null;
+                  final others = context
+                      .read<InventoryService>()
+                      .items
+                      .where((i) => i.id != _existing?.id && nameKey(i.name) == key);
+                  if (others.isNotEmpty) {
+                    return 'You already have ${others.first.name}. Edit that item instead.';
+                  }
+                  return null;
+                },
               ),
               const SizedBox(height: 20),
               Text('Category', style: Theme.of(context).textTheme.titleMedium),

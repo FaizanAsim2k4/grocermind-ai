@@ -191,4 +191,48 @@ void main() {
     final text = tester.widget<TextFormField>(field('Low-stock alert at or below (optional)'));
     expect(text.controller!.text, '250'); // 0.25 kg shown as 250 g
   });
+
+  testWidgets('a name that is already in the pantry is refused (add and rename)', (tester) async {
+    final inv = InventoryService()..seed([item('Milk', 1, id: 'm'), item('Rice', 2, id: 'r')]);
+    await open(tester, inv);
+    await tester.enterText(field('Item name'), 'milk');
+    await save(tester, 'Add item');
+    expect(find.text('You already have Milk. Edit that item instead.'), findsOneWidget);
+    expect(inv.items.length, 2);
+  });
+
+  testWidgets('saving an item with its own name is not a duplicate', (tester) async {
+    final inv = InventoryService()..seed([item('Milk', 1, id: 'm')]);
+    await open(tester, inv, itemId: 'm');
+    await save(tester, 'Save changes');
+    expect(find.textContaining('You already have'), findsNothing);
+    expect(find.text('home'), findsOneWidget);
+  });
+
+  testWidgets('renaming an item to another item\'s name is refused', (tester) async {
+    final inv = InventoryService()..seed([item('Milk', 1, id: 'm'), item('Rice', 2, id: 'r')]);
+    await open(tester, inv, itemId: 'r');
+    await tester.enterText(field('Item name'), ' milk ');
+    await save(tester, 'Save changes');
+    expect(find.text('You already have Milk. Edit that item instead.'), findsOneWidget);
+    expect(inv.byId('r')!.name, 'Rice');
+  });
+
+  testWidgets('plural of an existing name counts as the same item', (tester) async {
+    final inv = InventoryService()..seed([item('Egg', 6, id: 'e')]);
+    await open(tester, inv);
+    await tester.enterText(field('Item name'), 'Eggs');
+    await save(tester, 'Add item');
+    expect(find.textContaining('You already have'), findsOneWidget);
+    expect(inv.items.length, 1);
+  });
+
+  testWidgets('an old pantry with two rows of one name can still save either row', (tester) async {
+    final inv = InventoryService()
+      ..seed([item('Milk', 1, id: 'a'), item('Milk', 2, id: 'b')]);
+    await open(tester, inv, itemId: 'b');
+    await save(tester, 'Save changes');
+    expect(find.textContaining('You already have'), findsNothing);
+    expect(find.text('home'), findsOneWidget);
+  });
 }

@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:grocermind_ai/core/services/api_client.dart';
 import 'package:grocermind_ai/core/services/inventory_service.dart';
 import 'package:grocermind_ai/core/services/remote_ai.dart';
+import 'package:grocermind_ai/features/analytics/analytics_engine.dart';
 import 'package:grocermind_ai/features/meals/meal_plan_engine.dart';
 import 'package:grocermind_ai/features/ocr/receipt_import.dart';
 import 'package:grocermind_ai/features/ocr/receipt_parser.dart';
@@ -62,6 +63,7 @@ RemoteAi remote(MockClient mock) => RemoteAi(
     );
 
 void main() {
+  logicReviewFixes();
   // ------------------------------------------------------------------ 1
   group('per-item quantity limit (50, and the same amount in g and ml)', () {
     test('limits by unit', () {
@@ -775,3 +777,47 @@ void main() {
   });
 }
 
+void logicReviewFixes() {
+  group('logic review fixes', () {
+    ConsumptionEvent use(double q, String unit, int day) => ConsumptionEvent(
+        id: '$day$unit$q', name: 'Rice', category: ItemCategory.pantry, quantity: q, unit: unit,
+        at: DateTime(2026, 5, day, 12));
+
+    test('analytics adds up g and kg of the same item', () {
+      final s = AnalyticsEngine().summarize([use(1, 'kg', 3), use(500, 'g', 9), use(2, 'kg', 20)], DateTime(2026, 5, 1));
+      expect(s.topItems.single.unit, 'kg');
+      expect(s.topItems.single.totalQuantity, closeTo(3.5, 1e-9));
+    });
+
+    test('analytics leaves out a record in an unrelated unit', () {
+      final s = AnalyticsEngine().summarize([use(1, 'kg', 3), use(2, 'pack', 9), use(1, 'kg', 20)], DateTime(2026, 5, 1));
+      expect(s.topItems.single.unit, 'kg');
+      expect(s.topItems.single.totalQuantity, closeTo(2, 1e-9));
+    });
+
+    test('voice: "two and a half kg sugar" is 2.5 kg, not two commands', () {
+      final r = VoiceCommandParser.parse('add two and a half kg sugar');
+      expect(r.commands.single.quantity, 2.5);
+      expect(r.commands.single.unit, 'kg');
+      expect(r.commands.single.name.toLowerCase(), 'sugar');
+      expect(VoiceCommandParser.parse('add 1 and a half litre milk').commands.single.quantity, 1.5);
+      // a normal "and" between two items still splits
+      expect(VoiceCommandParser.parse('add 2 kg sugar and 1 litre milk').commands.length, 2);
+    });
+
+    test('voice: compound numbers and other "half" sentences', () {
+      expect(VoiceCommandParser.parse('add twenty five eggs').commands.single.quantity, 25);
+      expect(VoiceCommandParser.parse('add twenty-five eggs').commands.single.name.toLowerCase(), 'eggs');
+      expect(VoiceCommandParser.parse('add 2 kg sugar and half a kg salt').commands.length, 2);
+      expect(VoiceCommandParser.parse('set sugar to two and a half kg').commands.single.quantity, 2.5);
+      expect(VoiceCommandParser.parse('add one and half kg rice').commands.single.quantity, 1.5);
+      // a decimal followed by "and half" is not mangled into 1.5.5
+      expect(VoiceCommandParser.parse('add 1.5 and half kg rice').commands, isNotEmpty);
+    });
+
+    test('voice: number words go up to twenty and the round tens', () {
+      expect(VoiceCommandParser.parse('add fifteen eggs').commands.single.quantity, 15);
+      expect(VoiceCommandParser.parse('add twenty eggs').commands.single.quantity, 20);
+    });
+  });
+}

@@ -86,9 +86,10 @@ class AnalyticsEngine {
     final items = <ItemUsage>[];
     for (final g in groups.values) {
       final latest = g.reduce((a, b) => a.at.isAfter(b.at) ? a : b);
-      final total = g
-          .where((e) => e.unit == latest.unit)
-          .fold<double>(0, (sum, e) => sum + e.quantity);
+      // Uses in a compatible unit (g for kg, ml for L, pcs for dozen) are converted, as in the
+      // predictions; a record in an unrelated unit (packs versus litres) is not added up.
+      final total = g.fold<double>(
+          0, (sum, e) => sum + (convertQuantity(e.quantity, e.unit, latest.unit) ?? 0));
       items.add(ItemUsage(
         name: latest.name,
         category: latest.category,

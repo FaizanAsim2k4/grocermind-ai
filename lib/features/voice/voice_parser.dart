@@ -97,7 +97,9 @@ class VoiceCommandParser {
   static const Map<String, double> _numberWords = {
     'a': 1, 'an': 1, 'one': 1, 'two': 2, 'three': 3, 'four': 4, 'five': 5,
     'six': 6, 'seven': 7, 'eight': 8, 'nine': 9, 'ten': 10, 'eleven': 11,
-    'twelve': 12, 'half': 0.5,
+    'twelve': 12, 'thirteen': 13, 'fourteen': 14, 'fifteen': 15, 'sixteen': 16,
+    'seventeen': 17, 'eighteen': 18, 'nineteen': 19, 'twenty': 20, 'thirty': 30,
+    'forty': 40, 'fifty': 50, 'half': 0.5,
   };
 
   static const Map<String, String> _units = {
@@ -180,6 +182,18 @@ class VoiceCommandParser {
     ],
   };
 
+  /// "two and a half kg" would be cut at the "and" into "two" and "half kg"; read it as 2.5 first.
+  static String _joinHalves(String text) {
+    return text.replaceAllMapped(
+        RegExp(r'(?<![\d.])\b(\d+|[a-z]+)\s+and\s+(?:a\s+)?half\b'), (m) {
+      final w = m.group(1)!;
+      final n = double.tryParse(w) ?? _numberWords[w];
+      if (n == null || w == 'half' || w == 'a' || w == 'an') return m.group(0)!;
+      final v = n + 0.5;
+      return v == v.roundToDouble() ? '$v' : v.toString();
+    });
+  }
+
   static ParseResult parse(String input) {
     final text = _normalize(input);
     if (text.isEmpty) return const ParseResult([], []);
@@ -193,7 +207,7 @@ class VoiceCommandParser {
     final skipped = <String>[];
     VoiceAction? current;
 
-    for (final raw in text.split(RegExp(r'\s+(?:and|plus|then|aur)\s+'))) {
+    for (final raw in _joinHalves(text).split(RegExp(r'\s+(?:and|plus|then|aur)\s+'))) {
       final clause = _stripFillers(raw);
       if (clause.isEmpty) continue;
 
@@ -311,6 +325,15 @@ class VoiceCommandParser {
       if (w != null && val != null) {
         qty = val;
         rest = rest.substring(w.end);
+        // "twenty five eggs" is 25: a tens word followed by one to nine adds up.
+        if (val >= 20 && val % 10 == 0) {
+          final w2 = RegExp(r'^([a-z]+)\s+').firstMatch(rest);
+          final v2 = w2 == null ? null : _numberWords[w2.group(1)!];
+          if (w2 != null && v2 != null && v2 >= 2 && v2 <= 9 && w2.group(1) != 'a') {
+            qty = val + v2;
+            rest = rest.substring(w2.end);
+          }
+        }
         if (word == 'half') {
           rest = rest.replaceFirst(RegExp(r'^(?:a|an)\s+'), '');
         }
