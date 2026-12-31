@@ -78,6 +78,13 @@ abstract class PredictionEngine {
   });
 }
 
+/// Shown under "Not enough data yet". The hard minimum is [MovingAveragePredictionEngine.minEvents]
+/// records over [MovingAveragePredictionEngine.minHistoryDays] days; accuracy needs about four weeks.
+const String insufficientDataHelp =
+    'Predictions use only your own usage. They need at least ${MovingAveragePredictionEngine.minEvents} '
+    'usage records spread over ${MovingAveragePredictionEngine.minHistoryDays} days, and become more '
+    'accurate after about 4 weeks (28 days) of normal use. Keep updating your pantry and check again later.';
+
 /// Extra demand from guests: 2 guests in a household of 4 means 1.5x.
 double guestFactor(int guests, int householdSize) =>
     1 + math.max(0, guests) / math.max(1, householdSize);
